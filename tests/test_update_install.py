@@ -857,6 +857,9 @@ class OneDownloadAtATime(Downloads):
 class Route(Downloads):
     def setUp(self):
         super().setUp()
+        patcher = mock.patch.object(app, "APP_VERSION", "0.4.0")
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), app.Handler)
         self.server.handle_error = lambda request, address: None
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
