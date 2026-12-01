@@ -118,8 +118,9 @@ class _IncrementWriter(PdfWriter):
                                     NameObject("/Prev"): NumberObject(previous_xref)})
         if self._info is not None:
             trailer[NameObject("/Info")] = self._info.indirect_reference
-        if self._ID:
-            trailer[NameObject("/ID")] = self._ID
+        file_identifier = self._reader.trailer.get("/ID")
+        if file_identifier:
+            trailer[NameObject("/ID")] = file_identifier
         if encryption is not None:
             trailer[NameObject("/Encrypt")] = self._reader.trailer.raw_get("/Encrypt")
         return trailer
