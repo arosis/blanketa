@@ -223,6 +223,24 @@ class ChoiceFieldsAfterSigning(unittest.TestCase):
         self.assertEqual(self.field("volby").indirect_reference.get_object()["/I"], [1, 2])
 
 
+class OwnerPasswordForms(unittest.TestCase):
+    def encrypted_form(self):
+        writer = PdfWriter(clone_from=io.BytesIO((ROOT / "samples-pdf/zadost.pdf").read_bytes()))
+        writer.encrypt(user_password="", owner_password="vlastnik", algorithm="AES-128")
+        out = io.BytesIO()
+        writer.write(out)
+        return out.getvalue()
+
+    def test_filled_and_signed_form_keeps_its_file_identifier_and_verifies(self):
+        original = self.encrypted_form()
+        signed = pdf_sign.sign_pdf(pdf_sign.fill_form_fields(original, {"jmeno": "Jana Nováková"}),
+                                   SignatureFieldNames.KEY, SignatureFieldNames.CERT)
+        self.assertTrue(signed.startswith(original))
+        self.assertEqual(PdfReader(io.BytesIO(signed)).trailer["/ID"][0], PdfReader(io.BytesIO(original)).trailer["/ID"][0])
+        self.assertTrue(pdf_sign.describe_signatures(signed)[-1]["intact"])
+        self.assertEqual(pdf_sign.form_fields(signed)["jmeno"], "Jana Nováková")
+
+
 class TimeStamps(unittest.TestCase):
     """samples-pdf/razitka comes from tools/make-timestamp-samples.py."""
     FOLDER = ROOT / "samples-pdf/razitka"
