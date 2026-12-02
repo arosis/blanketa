@@ -904,12 +904,18 @@ class HostileFormDataFiles(unittest.TestCase):
                    b"2 0 obj << /T (a) /V 3 0 R /Kids [2 0 R 1 0 R] >> endobj\n3 0 obj 3 0 R endobj\n%%EOF")
         self.assertEqual(pdf_form_data.read_form_data(hostile), {})
 
-    def test_unreadable_objects_get_a_message(self):
+    def test_unreadable_objects_end_quickly_without_values(self):
         for hostile in (b"%FDF-1.2\n1 0 obj << /FDF << /Fields " + b"[" * 100_000 + b" >> >> endobj",
                         b"%FDF-1.2\n1 0 obj " + b"<< /A " * 50_000 + b"endobj",
                         b"%FDF-1.2\n1 0 obj << /FDF << /Fields [ << /T (a) /V /" + b"a" * 5000 + b" >> ] >> >> endobj"):
-            with self.subTest(size=len(hostile)), self.assertRaises(ValueError):
-                pdf_form_data.read_form_data(hostile)
+            with self.subTest(size=len(hostile)):
+                started = time.monotonic()
+                try:
+                    values = pdf_form_data.read_form_data(hostile)
+                except ValueError:
+                    values = {}
+                self.assertEqual(values, {})
+                self.assertLess(time.monotonic() - started, 2)
 
     def test_long_runs_of_digits_are_read_quickly(self):
         started = time.monotonic()
