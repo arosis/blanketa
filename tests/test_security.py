@@ -281,6 +281,13 @@ class SignatureWrapping(unittest.TestCase):
         inner = obj.find(f"{{{DS}}}Signature")
         self.assertIsNone(zfo_verify.signed_object(inner, "#" + obj.get("Id")))
 
+    def test_signature_id_is_not_read_as_part_of_the_query(self):
+        for hostile_id in ("podpis'", "x' or '1'='1"):
+            with self.subTest(hostile_id):
+                root = form_root(SIGNED)
+                root.set("Id", hostile_id)
+                self.assertIsNone(zfo_verify.describe_signature_layers(root)[0]["signed_at"])
+
 
 class DamagedSignatures(unittest.TestCase):
     """A form whose signature layer is damaged shows a broken signature or is refused; nothing else may happen."""
