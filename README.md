@@ -213,7 +213,7 @@ PyInstaller neumí sestavovat pro jiný systém, takže každá verze se sestavu
 **macOS** (Xcode Command Line Tools, Python 3.12+):
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-mac-package.txt
 ```
 
 ```bash
