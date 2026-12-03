@@ -1,0 +1,2 @@
+# Direct dependencies of requirements-mac-package.txt: what makes the macOS disk image (build.sh), outside the app.
+dmgbuild

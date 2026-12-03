@@ -55,3 +55,15 @@ class BackgroundTest(unittest.TestCase):
                             "-out", str(tiff)], check=True, capture_output=True)
             info = subprocess.run(["tiffutil", "-info", str(tiff)], capture_output=True, text=True, check=True)
             self.assertEqual(info.stdout.count("Image Width"), 2)
+
+
+class BuildScriptTest(unittest.TestCase):
+    def test_disk_image_is_made_by_dmgbuild_with_the_settings(self):
+        script = (ROOT / "build.sh").read_text(encoding="utf-8")
+        self.assertIn(".venv/bin/dmgbuild -s packaging/macos/dmg_settings.py", script)
+        self.assertNotIn("hdiutil create", script)
+
+    def test_mac_package_job_installs_the_locked_disk_image_tool(self):
+        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+        self.assertIn("--require-hashes --only-binary :all: -r requirements-mac-package.txt", workflow)
+        self.assertIn("dmgbuild==", (ROOT / "requirements-mac-package.txt").read_text(encoding="utf-8"))

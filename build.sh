@@ -45,5 +45,10 @@ echo "built: $APP"
 mkdir -p dist
 rm -f "dist/Blanketa-$VERSION-macos.zip" "dist/Blanketa-$VERSION-macos.dmg"
 ditto -c -k --keepParent "$APP" "dist/Blanketa-$VERSION-macos.zip"
-hdiutil create -quiet -volname Blanketa -srcfolder "$APP" -ov -format UDZO "dist/Blanketa-$VERSION-macos.dmg"
+rm -rf build/dmg && mkdir -p build/dmg
+swift packaging/macos/dmg-background.swift build/dmg/background.png 1
+swift packaging/macos/dmg-background.swift build/dmg/background@2x.png 2
+tiffutil -cathidpicheck build/dmg/background.png build/dmg/background@2x.png -out build/dmg/background.tiff
+.venv/bin/dmgbuild -s packaging/macos/dmg_settings.py -D app="$APP" -D background=build/dmg/background.tiff \
+  Blanketa "dist/Blanketa-$VERSION-macos.dmg"
 echo "packaged: dist/Blanketa-$VERSION-macos.zip, dist/Blanketa-$VERSION-macos.dmg"
