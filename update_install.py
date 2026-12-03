@@ -37,6 +37,8 @@ OTHER_STAGING_FOLDER = ".blanketa-update-{version}"
 READY_FILE = "ready.json"
 LOCK_FILE = "download.lock"
 INSTALL_LOCK_FILE = "install.lock"
+# An antivirus on Windows may keep a freshly written archive open for a while to scan it.
+REPLACE_ATTEMPTS_WHILE_SCANNED = 20
 RUNNING_FOLDER = "running"
 HELPER_SCRIPTS = {"mac-app": "swap.sh", "linux-folder": "swap.sh", "windows-setup": "swap.ps1", "windows-portable": "swap.ps1"}
 DETACHED_PROCESS = 0x00000008
@@ -399,7 +401,7 @@ def _download_verified(url, path, sha256):
         raise OSError("Download ended early")
     if update_signature.file_digest(partial) != sha256:
         raise _Refused("Downloaded file has another digest")
-    certstore.replace_path(partial, path)
+    certstore.replace_path(partial, path, REPLACE_ATTEMPTS_WHILE_SCANNED)
     return path
 
 

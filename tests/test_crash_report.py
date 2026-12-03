@@ -159,7 +159,8 @@ class HostsNoticeAServerThatStopped(WithOwnSettings):
 
     def test_mac_writes_the_same_settings_file(self):
         swift = (ROOT / "macapp/main.swift").read_text(encoding="utf-8")
-        self.assertIn(f'"Library/Application Support/Blanketa/{crash_report.SETTINGS_FILE}"', swift)
+        self.assertIn('appendingPathComponent("Library/Application Support/Blanketa")', swift)
+        self.assertIn(f'ConfigFolder.url.appendingPathComponent("{crash_report.SETTINGS_FILE}")', swift)
         self.assertIn('stored["pending"] = ["kind": "server-exit", "exit_code": Int(code), "date": today]', swift)
         self.assertIn("if self?.serverStopRequested == false { CrashReport.recordServerExit(code: process.terminationStatus) }", swift)
 

@@ -456,3 +456,11 @@ class LinuxFontSubstitution(unittest.TestCase):
     def test_installed_system_font_wins(self):
         self.substitution._system.contents.MapFont.return_value = 1234
         self.assertEqual(self.map_font(0), 1234)
+
+
+class ServerLog(unittest.TestCase):
+    def test_every_host_keeps_what_the_form_server_reports_in_server_log(self):
+        main = (ROOT / "macapp/main.swift").read_text(encoding="utf-8")
+        self.assertIn('server.standardError = log', main)
+        self.assertIn('ConfigFolder.appendingHandle(to: "server.log")', main)
+        self.assertIn('certstore.config_dir() / "server.log"', (ROOT / "desktop.py").read_text(encoding="utf-8"))

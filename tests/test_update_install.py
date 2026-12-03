@@ -4,6 +4,7 @@ import hashlib
 import http.client
 import io
 import json
+import logging
 import os
 import shutil
 import stat
@@ -264,6 +265,7 @@ class Downloads(unittest.TestCase):
             mock.patch.object(update_install, "_update_opener", return_value=self.release),
             mock.patch.object(update_install, "target", side_effect=lambda: self.target()),
             mock.patch.dict(update_install._state, update_install.IDLE),
+            mock.patch.object(update_install.log, "handlers", [logging.NullHandler()]),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -406,14 +408,14 @@ class VerifiedDownload(Downloads):
     def test_archive_held_for_a_moment_after_download_is_still_moved_into_place(self):
         self.publish()
         real_replace = os.replace
-        refusals = [PermissionError("in use")] * 2
+        refusals = [PermissionError("in use")] * (certstore.REPLACE_ATTEMPTS + 1)
 
         def replace(source, target):
             if Path(source).name == "blanketa-0.5.0-linux-amd64.tar.gz.part" and refusals:
                 raise refusals.pop()
             real_replace(source, target)
 
-        with mock.patch.object(os, "replace", side_effect=replace):
+        with mock.patch.object(os, "replace", side_effect=replace), mock.patch.object(certstore.time, "sleep"):
             self.assertEqual(self.download()["state"], "ready")
         self.assertEqual(refusals, [])
 

@@ -20,10 +20,9 @@ import trustlist
 ROOT = Path(__file__).resolve().parent
 RESOURCES = Path(getattr(sys, "_MEIPASS", ROOT))
 IS_MAC, IS_WINDOWS = sys.platform == "darwin", sys.platform == "win32"
-# Windows refuses to replace a file another process has open: another window reading a settings file, or an antivirus
-# scanning a file that has just been written.
-REPLACE_ATTEMPTS = 10
-SECONDS_BEFORE_NEXT_REPLACE = 0.1
+# Windows refuses to replace a file another process has open; another window only reads a settings file for a moment.
+REPLACE_ATTEMPTS = 3
+SECONDS_BEFORE_NEXT_REPLACE = 0.05
 
 
 def config_dir():
@@ -37,13 +36,13 @@ def config_dir():
     return base
 
 
-def replace_path(source, target):
-    for attempt in range(REPLACE_ATTEMPTS):
+def replace_path(source, target, attempts=REPLACE_ATTEMPTS):
+    for attempt in range(attempts):
         try:
             os.replace(source, target)
             return
         except PermissionError:
-            if attempt == REPLACE_ATTEMPTS - 1:
+            if attempt == attempts - 1:
                 raise
             time.sleep(SECONDS_BEFORE_NEXT_REPLACE)
 
