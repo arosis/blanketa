@@ -4,7 +4,6 @@ import hashlib
 import http.client
 import io
 import json
-import logging
 import os
 import shutil
 import stat
@@ -265,7 +264,6 @@ class Downloads(unittest.TestCase):
             mock.patch.object(update_install, "_update_opener", return_value=self.release),
             mock.patch.object(update_install, "target", side_effect=lambda: self.target()),
             mock.patch.dict(update_install._state, update_install.IDLE),
-            mock.patch.object(update_install.log, "handlers", [logging.NullHandler()]),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -405,19 +403,34 @@ class VerifiedDownload(Downloads):
         self.assertFalse((self.apps / ".blanketa-update-0.5.0").exists())
         self.assertEqual(update_install.ready("0.4.0")["version"], "0.6.0")
 
-    def test_archive_held_for_a_moment_after_download_is_still_moved_into_place(self):
+    def test_files_held_for_a_moment_after_writing_are_still_moved_into_place(self):
         self.publish()
         real_replace = os.replace
-        refusals = [PermissionError("in use")] * (certstore.REPLACE_ATTEMPTS + 1)
+        held_names = ("blanketa-0.5.0-linux-amd64.tar.gz.part", ".ready.json.")
+        refusals = {name: [PermissionError("in use")] * (certstore.REPLACE_ATTEMPTS - 1) for name in held_names}
 
         def replace(source, target):
-            if Path(source).name == "blanketa-0.5.0-linux-amd64.tar.gz.part" and refusals:
-                raise refusals.pop()
+            name = next((held for held in held_names if Path(source).name.startswith(held)), None)
+            if name is not None and refusals[name]:
+                raise refusals[name].pop()
             real_replace(source, target)
 
-        with mock.patch.object(os, "replace", side_effect=replace), mock.patch.object(certstore.time, "sleep"):
+        with mock.patch.object(os, "replace", side_effect=replace), mock.patch.object(certstore, "time"):
             self.assertEqual(self.download()["state"], "ready")
-        self.assertEqual(refusals, [])
+        self.assertEqual(refusals, {name: [] for name in held_names})
+
+    def test_progress_record_held_by_another_window_does_not_hold_up_the_download(self):
+        self.publish()
+        real_replace = os.replace
+
+        def replace(source, target):
+            if Path(target).name == update_install.LOCK_FILE:
+                raise PermissionError("in use")
+            real_replace(source, target)
+
+        with mock.patch.object(os, "replace", side_effect=replace), mock.patch.object(certstore, "time") as clock:
+            self.assertEqual(self.download()["state"], "ready")
+        clock.sleep.assert_not_called()
 
 
 class Refused(Downloads):

@@ -20,8 +20,9 @@ import trustlist
 ROOT = Path(__file__).resolve().parent
 RESOURCES = Path(getattr(sys, "_MEIPASS", ROOT))
 IS_MAC, IS_WINDOWS = sys.platform == "darwin", sys.platform == "win32"
-# Windows refuses to replace a file another process has open; another window only reads a settings file for a moment.
-REPLACE_ATTEMPTS = 3
+# Windows refuses to replace a file another process has open: another window reading a settings file, or an antivirus
+# scanning a file that has just been written.
+REPLACE_ATTEMPTS = 20
 SECONDS_BEFORE_NEXT_REPLACE = 0.05
 
 
@@ -47,13 +48,13 @@ def replace_path(source, target, attempts=REPLACE_ATTEMPTS):
             time.sleep(SECONDS_BEFORE_NEXT_REPLACE)
 
 
-def replace_file(path, text):
+def replace_file(path, text, attempts=REPLACE_ATTEMPTS):
     partial = None
     try:
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, prefix=f".{path.name}.", suffix=".part",
                                          delete=False) as partial:
             partial.write(text)
-        replace_path(partial.name, path)
+        replace_path(partial.name, path, attempts)
     except BaseException:
         if partial is not None:
             Path(partial.name).unlink(missing_ok=True)
