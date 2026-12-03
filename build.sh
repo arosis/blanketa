@@ -7,6 +7,7 @@ cd "$(dirname "$0")"
 VERSION=$(cat VERSION)
 V=vendor/zfo-editor-src/zfo-editor-0.3.2
 APP="build/Blanketa.app"
+[ -x .venv/bin/dmgbuild ] || { echo "missing dmgbuild: .venv/bin/pip install --require-hashes -r requirements-mac-package.txt" >&2; exit 1; }
 
 .venv/bin/pyinstaller --noconfirm --clean --log-level WARN --onedir --name zfo-server \
   --distpath build/dist --workpath build/work --specpath build \
@@ -46,9 +47,8 @@ mkdir -p dist
 rm -f "dist/Blanketa-$VERSION-macos.zip" "dist/Blanketa-$VERSION-macos.dmg"
 ditto -c -k --keepParent "$APP" "dist/Blanketa-$VERSION-macos.zip"
 rm -rf build/dmg && mkdir -p build/dmg
-swift packaging/macos/dmg-background.swift build/dmg/background.png 1
-swift packaging/macos/dmg-background.swift build/dmg/background@2x.png 2
+swift packaging/macos/dmg-background.swift packaging/macos/dmg-layout.json build/dmg/background.png build/dmg/background@2x.png
 tiffutil -cathidpicheck build/dmg/background.png build/dmg/background@2x.png -out build/dmg/background.tiff
 .venv/bin/dmgbuild -s packaging/macos/dmg_settings.py -D app="$APP" -D background=build/dmg/background.tiff \
-  Blanketa "dist/Blanketa-$VERSION-macos.dmg"
+  -D layout=packaging/macos/dmg-layout.json Blanketa "dist/Blanketa-$VERSION-macos.dmg"
 echo "packaged: dist/Blanketa-$VERSION-macos.zip, dist/Blanketa-$VERSION-macos.dmg"
