@@ -1,5 +1,6 @@
 import contextlib
 import json
+import logging
 import os
 import posixpath
 import re
@@ -19,6 +20,8 @@ from urllib.parse import urlsplit
 import certstore
 import public_services
 import update_signature
+
+log = logging.getLogger("blanketa.update")
 
 KIND_FILES = {
     "mac-app": "mac",
@@ -313,10 +316,12 @@ def _outcome(plan):
     except _Cancelled:
         _discard(plan)
         return dict(IDLE)
-    except _Refused:
+    except _Refused as refusal:
+        log.warning("Update %s refused: %s", plan["version"], refusal)
         _discard(plan)
         return {**IDLE, "state": "failed", "version": plan["version"], "error": "verify"}
     except Exception:
+        log.warning("Update %s failed to download", plan["version"], exc_info=True)
         _discard(plan)
         return {**IDLE, "state": "failed", "version": plan["version"], "error": "download"}
 
@@ -394,7 +399,7 @@ def _download_verified(url, path, sha256):
         raise OSError("Download ended early")
     if update_signature.file_digest(partial) != sha256:
         raise _Refused("Downloaded file has another digest")
-    os.replace(partial, path)
+    certstore.replace_path(partial, path)
     return path
 
 

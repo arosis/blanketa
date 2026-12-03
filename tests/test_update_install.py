@@ -403,6 +403,20 @@ class VerifiedDownload(Downloads):
         self.assertFalse((self.apps / ".blanketa-update-0.5.0").exists())
         self.assertEqual(update_install.ready("0.4.0")["version"], "0.6.0")
 
+    def test_archive_held_for_a_moment_after_download_is_still_moved_into_place(self):
+        self.publish()
+        real_replace = os.replace
+        refusals = [PermissionError("in use")] * 2
+
+        def replace(source, target):
+            if Path(source).name == "blanketa-0.5.0-linux-amd64.tar.gz.part" and refusals:
+                raise refusals.pop()
+            real_replace(source, target)
+
+        with mock.patch.object(os, "replace", side_effect=replace):
+            self.assertEqual(self.download()["state"], "ready")
+        self.assertEqual(refusals, [])
+
 
 class Refused(Downloads):
     def test_wrong_digest_is_refused_and_cleaned(self):
@@ -503,6 +517,15 @@ class Refused(Downloads):
         self.publish()
         with mock.patch.object(update_install, "_outcome", side_effect=RuntimeError):
             self.assertEqual(self.download(), {"state": "failed", "version": "0.5.0", "percent": None, "error": "download"})
+
+    def test_failed_download_logs_its_cause(self):
+        self.publish()
+        del self.release.files[self.archive_url()]
+        with self.assertLogs("blanketa.update", "WARNING") as logged:
+            self.download()
+        self.assertEqual(len(logged.records), 1)
+        self.assertIn("0.5.0", logged.records[0].getMessage())
+        self.assertIsNotNone(logged.records[0].exc_info)
 
     def test_missing_file_or_network_failure_fails_cleanly(self):
         self.publish()
