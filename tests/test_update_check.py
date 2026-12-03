@@ -622,16 +622,18 @@ FAKE_DIALOGS = """
     document.body.append = () => {};
     document.createElement = tag => {
         const buttons = {};
-        const created = {style: {}, text: [], texts: {}, closed: false, _html: '',
-            set innerHTML(html) { this._html = html; this.text = []; this.texts = {}; }, get innerHTML() { return this._html; }, append() {},
+        const created = {style: {}, text: [], texts: {}, closed: false, _html: '', renders: 0, _bar: null,
+            set innerHTML(html) { this._html = html; this.text = []; this.texts = {}; this._bar = null; this.renders++; },
+            get innerHTML() { return this._html; }, append() {},
                         addEventListener(name, handler) { if (name === 'close') this.onclose = handler; },
             close() { this.closed = true; this.onclose?.(); }, remove() {}, showModal() { this.shown = true; },
             querySelector(selector) {
                 const id = /data-id="(.*)"/.exec(selector)?.[1];
                 if (id) return this.innerHTML.includes(`data-id="${id}"`) ? (buttons[id] ??= {addEventListener: (_, handler) => { buttons[id].click = handler; }}) : null;
+                if (selector === 'progress') return this.innerHTML.includes('<progress') ? (this._bar ??= {value: null, removeAttribute() { this.value = null; }}) : null;
                 return this.texts[selector] ??= {addEventListener() {}, append: child => this.text.push(child.textContent)};
             },
-            get bar() { return /<progress[^>]*><\/progress>/.exec(this.innerHTML)?.[0] ?? null; },
+            get bar() { return this.innerHTML.includes('<progress') ? {value: this._bar?.value ?? null} : null; },
             get buttons() { return [...this.innerHTML.matchAll(/data-id="(\\w+)">([^<]*)</g)].map(match => match[2]); },
             press(id) { return this.querySelector(`[data-id="${id}"]`) && buttons[id].click(); }};
         if (tag === 'dialog') dialogs.push(created);
@@ -730,16 +732,17 @@ class UpdateFlow(unittest.TestCase):
             await settle();
             const first = lastDialog().text.join('|'), firstBar = lastDialog().bar;
             timers.shift()(); await settle();
-            const second = lastDialog().text.join('|'), secondBar = lastDialog().bar;
+            const second = lastDialog().text.join('|'), secondBar = lastDialog().bar, rendersWhileDownloading = lastDialog().renders;
             timers.shift()(); await settle();
-            console.log(JSON.stringify({{posted, first, firstBar, second, secondBar, ready: lastDialog().text.join('|'),
-                readyBar: lastDialog().bar, buttons: lastDialog().buttons, waits: timers.length}}));
+            console.log(JSON.stringify({{posted, first, firstBar, second, secondBar, rendersWhileDownloading,
+                ready: lastDialog().text.join('|'), readyBar: lastDialog().bar, buttons: lastDialog().buttons, waits: timers.length}}));
         """)
         self.assertEqual(result["posted"], [{"action": "download"}, {"action": "progress"}, {"action": "progress"}])
         self.assertEqual(result["first"], "Stahuji Blanketu 0.5.0…")
-        self.assertEqual(result["firstBar"], '<progress max="100" aria-label="Průběh stahování"></progress>')
+        self.assertEqual(result["firstBar"], {"value": None})
         self.assertEqual(result["second"], "Stahuji Blanketu 0.5.0…")
-        self.assertEqual(result["secondBar"], '<progress max="100" value="40" aria-label="Průběh stahování"></progress>')
+        self.assertEqual(result["secondBar"], {"value": 40})
+        self.assertEqual(result["rendersWhileDownloading"], 2)
         self.assertIsNone(result["readyBar"])
         self.assertIn("je připravená", result["ready"])
         self.assertEqual(result["buttons"], ["Později", "Restartovat teď"])
@@ -842,8 +845,8 @@ class UpdateFlow(unittest.TestCase):
         """ % self.OFFER)
         self.assertEqual(result["posted"], [{"action": "progress"}, {"action": "progress"}])
         self.assertEqual(result["text"], "Stahuji Blanketu 0.5.0…")
-        self.assertIn('value="30"', result["bar"])
-        self.assertIn('value="31"', result["after"])
+        self.assertEqual(result["bar"], {"value": 30})
+        self.assertEqual(result["after"], {"value": 31})
         self.assertEqual((result["open"], result["pollers"]), (1, 1))
 
     def test_joined_download_without_a_release_version_checks_instead(self):

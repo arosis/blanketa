@@ -365,10 +365,20 @@ window.zfoUpdateOffer = (() => {
     replaceShown(dialog);
     let timer = null;
     const stopPolling = () => { clearTimeout(timer); timer = null; };
+    let shownState = null;
+    const moveBar = progress => {
+      const bar = dialog.querySelector('progress');
+      if (progress === null) bar.removeAttribute('value');
+      else bar.value = progress;
+    };
     const show = state => {
       const view = screen(offer, state);
-      const bar = 'progress' in view
-        ? `<progress max="100"${view.progress === null ? '' : ` value="${view.progress}"`} aria-label="Průběh stahování"></progress>` : '';
+      if (shownState === 'progress' && state.name === 'progress') {
+        moveBar(view.progress);
+        return;
+      }
+      shownState = state.name;
+      const bar = 'progress' in view ? '<progress max="100" aria-label="Průběh stahování"></progress>' : '';
       dialog.innerHTML = `<style>.zfo-update-offer { width: 420px; font: 13px/1.45 -apple-system, "Segoe UI", system-ui, sans-serif; }
         .zfo-update-offer progress { width: 100%; height: 8px; margin: 4px 0 14px; accent-color: var(--accent, #0a64d6); }</style>
         <h2 data-title></h2>
@@ -382,7 +392,8 @@ window.zfoUpdateOffer = (() => {
         paragraph.textContent = line;
         dialog.querySelector('[data-lines]').append(paragraph);
       }
-      const on = (id, handler) => dialog.querySelector(`[data-id="${id}"]`)?.addEventListener('click', handler);
+      if ('progress' in view) moveBar(view.progress);
+      const on =(id, handler) => dialog.querySelector(`[data-id="${id}"]`)?.addEventListener('click', handler);
       on('news', () => window.zfoOpenUrl(offer.news_url));
       on('later', () => dialog.close());
       on('close', () => dialog.close());
