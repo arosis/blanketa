@@ -6,8 +6,9 @@ guard arguments.count == 3, let scale = Int(arguments[2]), scale > 0 else {
     exit(2)
 }
 
-let size = NSSize(width: 640, height: 400)
+let size = NSSize(width: 640, height: 480)
 let iconRowY: CGFloat = 190
+let labelTopY: CGFloat = 310
 let label = "Přetáhněte Blanketu do složky Aplikace"
 
 let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width) * scale, pixelsHigh: Int(size.height) * scale,
@@ -36,7 +37,7 @@ arrow.stroke()
 let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 16, weight: .medium), .foregroundColor: NSColor.white]
 let text = NSAttributedString(string: label, attributes: attributes)
 let textSize = text.size()
-text.draw(at: NSPoint(x: (size.width - textSize.width) / 2, y: 58))
+text.draw(at: NSPoint(x: (size.width - textSize.width) / 2, y: size.height - labelTopY - textSize.height))
 
 NSGraphicsContext.restoreGraphicsState()
 try! image.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: arguments[1]))
