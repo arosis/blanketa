@@ -1,15 +1,34 @@
 import runpy
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 
 from support import ROOT
 
 SETTINGS = ROOT / "packaging/macos/dmg_settings.py"
 BACKGROUND_SCRIPT = ROOT / "packaging/macos/dmg-background.swift"
+
+
+def corner_colour(png):
+    data = png.read_bytes()
+    position, idat = 8, b""
+    while position < len(data):
+        length, kind = struct.unpack(">I4s", data[position:position + 8])
+        if kind == b"IDAT":
+            idat += data[position + 8:position + 8 + length]
+        position += 12 + length
+    return tuple(zlib.decompress(idat)[1:4])
+
+
+def luminance(rgb):
+    channels = [value / 255 for value in rgb]
+    linear = [value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4 for value in channels]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
 
 
 def settings(app="/x/Blanketa.app", background="/x/bg.tiff"):
@@ -55,6 +74,9 @@ class BackgroundTest(unittest.TestCase):
                             "-out", str(tiff)], check=True, capture_output=True)
             info = subprocess.run(["tiffutil", "-info", str(tiff)], capture_output=True, text=True, check=True)
             self.assertEqual(info.stdout.count("Image Width"), 2)
+            background = luminance(corner_colour(folder / "background.png"))
+            self.assertGreaterEqual((1.05) / (background + 0.05), 4, "white labels of the dark appearance")
+            self.assertGreaterEqual((background + 0.05) / 0.05, 4, "black labels of the light appearance")
 
 
 class BuildScriptTest(unittest.TestCase):

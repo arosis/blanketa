@@ -17,7 +17,7 @@ image.size = size
 NSGraphicsContext.saveGraphicsState()
 NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)
 
-NSColor(srgbRed: 0.227, green: 0.247, blue: 0.278, alpha: 1).setFill()
+NSColor(srgbRed: 0.463, green: 0.463, blue: 0.463, alpha: 1).setFill()
 NSRect(origin: .zero, size: size).fill()
 
 let arrowY = size.height - iconRowY
@@ -30,7 +30,7 @@ arrow.line(to: NSPoint(x: 352, y: arrowY - 14))
 arrow.lineWidth = 6
 arrow.lineCapStyle = .round
 arrow.lineJoinStyle = .round
-NSColor(white: 1, alpha: 0.75).setStroke()
+NSColor(white: 1, alpha: 0.9).setStroke()
 arrow.stroke()
 
 let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 16, weight: .medium), .foregroundColor: NSColor.white]
