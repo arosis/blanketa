@@ -332,8 +332,8 @@ window.zfoUpdateOffer = (() => {
   const screen = (offer, state = {name: 'offer'}) => {
     const failedLine = offer.failed ? FAILED_TEXT({version: offer.failed.version, current: offer.current}) : null;
     if (state.name === 'progress') {
-      const number = Number.isInteger(state.percent) ? ` ${state.percent}\u00a0%` : '';
-      return {title: UPDATE_TITLE, lines: [`Stahuji Blanketu ${offer.version}…${number}`], buttons: [button('cancel', 'Zrušit', true)]};
+      return {title: UPDATE_TITLE, lines: [`Stahuji Blanketu ${offer.version}…`], progress: Number.isInteger(state.percent) ? state.percent : null,
+        buttons: [button('cancel', 'Zrušit', true)]};
     }
     if (state.name === 'ready') {
       return {title: UPDATE_TITLE, lines: [`Blanketa ${offer.version} je připravená. Nainstaluje se, až Blanketu zavřete.`],
@@ -365,11 +365,25 @@ window.zfoUpdateOffer = (() => {
     replaceShown(dialog);
     let timer = null;
     const stopPolling = () => { clearTimeout(timer); timer = null; };
+    let shownState = null;
+    const moveBar = progress => {
+      const bar = dialog.querySelector('progress');
+      if (progress === null) bar.removeAttribute('value');
+      else bar.value = progress;
+    };
     const show = state => {
       const view = screen(offer, state);
-      dialog.innerHTML = `<style>.zfo-update-offer { width: 420px; font: 13px/1.45 -apple-system, "Segoe UI", system-ui, sans-serif; }</style>
+      if (shownState === 'progress' && state.name === 'progress') {
+        moveBar(view.progress);
+        return;
+      }
+      shownState = state.name;
+      const bar = 'progress' in view ? '<progress max="100" aria-label="Průběh stahování"></progress>' : '';
+      dialog.innerHTML = `<style>.zfo-update-offer { width: 420px; font: 13px/1.45 -apple-system, "Segoe UI", system-ui, sans-serif; }
+        .zfo-update-offer progress { width: 100%; height: 8px; margin: 4px 0 14px; accent-color: var(--accent, #0a64d6); }</style>
         <h2 data-title></h2>
         <div data-lines></div>
+        ${bar}
         <div class="zfo-dialog-buttons">${view.buttons.map(item =>
           `<button type="button" class="zfo-btn${item.primary ? ' primary' : ''}" data-id="${item.id}">${item.label}</button>`).join('')}</div>`;
       dialog.querySelector('[data-title]').textContent = view.title;
@@ -378,7 +392,8 @@ window.zfoUpdateOffer = (() => {
         paragraph.textContent = line;
         dialog.querySelector('[data-lines]').append(paragraph);
       }
-      const on = (id, handler) => dialog.querySelector(`[data-id="${id}"]`)?.addEventListener('click', handler);
+      if ('progress' in view) moveBar(view.progress);
+      const on =(id, handler) => dialog.querySelector(`[data-id="${id}"]`)?.addEventListener('click', handler);
       on('news', () => window.zfoOpenUrl(offer.news_url));
       on('later', () => dialog.close());
       on('close', () => dialog.close());
