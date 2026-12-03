@@ -98,8 +98,8 @@ def describe_signature_layers(root):
         digests, status, cert = check_signature_layer(signature)
         subject_names = cert.subject.get_attributes_for_oid(x509.NameOID.COMMON_NAME)
         issuer_names = cert.issuer.get_attributes_for_oid(x509.NameOID.COMMON_NAME)
-        signed_at = signature.xpath(f"dsig:Object/dsig:SignatureProperties/dsig:SignatureProperty[@Target='#{signature.get('Id')}']//@datetime",
-                              namespaces={"dsig": DS})
+        signed_at = signature.xpath("dsig:Object/dsig:SignatureProperties/dsig:SignatureProperty[@Target=$target]//@datetime",
+                                    namespaces={"dsig": DS}, target=f"#{signature.get('Id')}")
         result.append({
             "subject": subject_names[0].value if subject_names else cert.subject.rfc4514_string(),
             "issuer": issuer_names[0].value if issuer_names else cert.issuer.rfc4514_string(),
