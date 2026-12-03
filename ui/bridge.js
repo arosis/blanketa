@@ -332,8 +332,8 @@ window.zfoUpdateOffer = (() => {
   const screen = (offer, state = {name: 'offer'}) => {
     const failedLine = offer.failed ? FAILED_TEXT({version: offer.failed.version, current: offer.current}) : null;
     if (state.name === 'progress') {
-      const number = Number.isInteger(state.percent) ? ` ${state.percent}\u00a0%` : '';
-      return {title: UPDATE_TITLE, lines: [`Stahuji Blanketu ${offer.version}…${number}`], buttons: [button('cancel', 'Zrušit', true)]};
+      return {title: UPDATE_TITLE, lines: [`Stahuji Blanketu ${offer.version}…`], progress: Number.isInteger(state.percent) ? state.percent : null,
+        buttons: [button('cancel', 'Zrušit', true)]};
     }
     if (state.name === 'ready') {
       return {title: UPDATE_TITLE, lines: [`Blanketa ${offer.version} je připravená. Nainstaluje se, až Blanketu zavřete.`],
@@ -367,9 +367,13 @@ window.zfoUpdateOffer = (() => {
     const stopPolling = () => { clearTimeout(timer); timer = null; };
     const show = state => {
       const view = screen(offer, state);
-      dialog.innerHTML = `<style>.zfo-update-offer { width: 420px; font: 13px/1.45 -apple-system, "Segoe UI", system-ui, sans-serif; }</style>
+      const bar = 'progress' in view
+        ? `<progress max="100"${view.progress === null ? '' : ` value="${view.progress}"`} aria-label="Průběh stahování"></progress>` : '';
+      dialog.innerHTML = `<style>.zfo-update-offer { width: 420px; font: 13px/1.45 -apple-system, "Segoe UI", system-ui, sans-serif; }
+        .zfo-update-offer progress { width: 100%; height: 8px; margin: 4px 0 14px; accent-color: var(--accent, #0a64d6); }</style>
         <h2 data-title></h2>
         <div data-lines></div>
+        ${bar}
         <div class="zfo-dialog-buttons">${view.buttons.map(item =>
           `<button type="button" class="zfo-btn${item.primary ? ' primary' : ''}" data-id="${item.id}">${item.label}</button>`).join('')}</div>`;
       dialog.querySelector('[data-title]').textContent = view.title;

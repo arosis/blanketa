@@ -631,6 +631,7 @@ FAKE_DIALOGS = """
                 if (id) return this.innerHTML.includes(`data-id="${id}"`) ? (buttons[id] ??= {addEventListener: (_, handler) => { buttons[id].click = handler; }}) : null;
                 return this.texts[selector] ??= {addEventListener() {}, append: child => this.text.push(child.textContent)};
             },
+            get bar() { return /<progress[^>]*><\/progress>/.exec(this.innerHTML)?.[0] ?? null; },
             get buttons() { return [...this.innerHTML.matchAll(/data-id="(\\w+)">([^<]*)</g)].map(match => match[2]); },
             press(id) { return this.querySelector(`[data-id="${id}"]`) && buttons[id].click(); }};
         if (tag === 'dialog') dialogs.push(created);
@@ -676,12 +677,18 @@ class UpdateScreens(unittest.TestCase):
         self.assertEqual(self.labels(view)[-1], "Stáhnout…")
         self.assertEqual(self.screen(reason="not-writable")["lines"], ["Blanketa 0.5.0 (máte 0.4.0)"])
 
-    def test_progress_shows_percent_or_none(self):
-        view = self.screen({"name": "progress", "percent": 42})
-        self.assertEqual(view["lines"], ["Stahuji Blanketu 0.5.0… 42\u00a0%"])
-        self.assertEqual(self.labels(view), ["Zrušit"])
-        self.assertEqual(self.screen({"name": "progress", "percent": None})["lines"], ["Stahuji Blanketu 0.5.0…"])
-        self.assertEqual(self.screen({"name": "progress", "percent": 0})["lines"], ["Stahuji Blanketu 0.5.0… 0\u00a0%"])
+    def test_progress_is_a_bar_instead_of_a_number(self):
+        for percent in (42, 0, None, 4.5, "42"):
+            with self.subTest(percent=percent):
+                view = self.screen({"name": "progress", "percent": percent})
+                self.assertEqual(view["lines"], ["Stahuji Blanketu 0.5.0…"])
+                self.assertEqual(view["progress"], percent if isinstance(percent, int) else None)
+                self.assertEqual(self.labels(view), ["Zrušit"])
+
+    def test_only_the_download_has_a_bar(self):
+        for state in (None, {"name": "ready"}, {"name": "verify"}, {"name": "download"}):
+            with self.subTest(state=state):
+                self.assertIsNone(self.screen(state).get("progress"))
 
     def test_ready_dialog(self):
         view = self.screen({"name": "ready"})
@@ -721,16 +728,19 @@ class UpdateFlow(unittest.TestCase):
             zfoUpdateOffer({self.OFFER});
             lastDialog().press('install');
             await settle();
-            const first = lastDialog().text.join('|');
+            const first = lastDialog().text.join('|'), firstBar = lastDialog().bar;
             timers.shift()(); await settle();
-            const second = lastDialog().text.join('|');
+            const second = lastDialog().text.join('|'), secondBar = lastDialog().bar;
             timers.shift()(); await settle();
-            console.log(JSON.stringify({{posted, first, second, ready: lastDialog().text.join('|'), buttons: lastDialog().buttons,
-                waits: timers.length}}));
+            console.log(JSON.stringify({{posted, first, firstBar, second, secondBar, ready: lastDialog().text.join('|'),
+                readyBar: lastDialog().bar, buttons: lastDialog().buttons, waits: timers.length}}));
         """)
         self.assertEqual(result["posted"], [{"action": "download"}, {"action": "progress"}, {"action": "progress"}])
         self.assertEqual(result["first"], "Stahuji Blanketu 0.5.0…")
-        self.assertEqual(result["second"], "Stahuji Blanketu 0.5.0… 40\u00a0%")
+        self.assertEqual(result["firstBar"], '<progress max="100" aria-label="Průběh stahování"></progress>')
+        self.assertEqual(result["second"], "Stahuji Blanketu 0.5.0…")
+        self.assertEqual(result["secondBar"], '<progress max="100" value="40" aria-label="Průběh stahování"></progress>')
+        self.assertIsNone(result["readyBar"])
         self.assertIn("je připravená", result["ready"])
         self.assertEqual(result["buttons"], ["Později", "Restartovat teď"])
         self.assertEqual(result["waits"], 0)
@@ -825,14 +835,15 @@ class UpdateFlow(unittest.TestCase):
             zfoUpdateOffer(%s);
             answers.push({state: 'downloading', version: '0.5.0', percent: 30}, {state: 'downloading', version: '0.5.0', percent: 31});
             await zfoUpdateOffer.report();
-            const text = lastDialog().text.join('|');
+            const text = lastDialog().text.join('|'), bar = lastDialog().bar;
             timers.shift()(); await settle();
-            console.log(JSON.stringify({posted, text, after: lastDialog().text.join('|'), open: dialogs.filter(dialog => !dialog.closed).length,
+            console.log(JSON.stringify({posted, text, bar, after: lastDialog().bar, open: dialogs.filter(dialog => !dialog.closed).length,
                 pollers: timers.length}));
         """ % self.OFFER)
         self.assertEqual(result["posted"], [{"action": "progress"}, {"action": "progress"}])
-        self.assertEqual(result["text"], "Stahuji Blanketu 0.5.0… 30\u00a0%")
-        self.assertEqual(result["after"], "Stahuji Blanketu 0.5.0… 31\u00a0%")
+        self.assertEqual(result["text"], "Stahuji Blanketu 0.5.0…")
+        self.assertIn('value="30"', result["bar"])
+        self.assertIn('value="31"', result["after"])
         self.assertEqual((result["open"], result["pollers"]), (1, 1))
 
     def test_joined_download_without_a_release_version_checks_instead(self):
