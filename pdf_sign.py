@@ -7,7 +7,7 @@ from pathlib import Path
 from asn1crypto import pdf as asn1_pdf
 from asn1crypto import x509 as asn1_x509
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import padding
+from cryptography.hazmat.primitives.asymmetric import ec, padding
 from pyhanko.pdf_utils.font import opentype
 from pyhanko.pdf_utils.font.opentype import GlyphAccumulatorFactory
 from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
@@ -229,12 +229,18 @@ def _field_full_name(widget):
 class ExternalKeySigner(signers.Signer):
     def __init__(self, key, cert):
         self.key = key
+        public_key = cert.public_key()
+        self.ec_curve_bits = public_key.curve.key_size if isinstance(public_key, ec.EllipticCurvePublicKey) else None
         der = cert.public_bytes(serialization.Encoding.DER)
         super().__init__(signing_cert=asn1_x509.Certificate.load(der),
                          cert_registry=SimpleCertificateStore.from_certs([asn1_x509.Certificate.load(der)]),
                          prefer_pss=False)
 
     async def async_sign_raw(self, data, digest_algorithm, dry_run=False):
+        if self.ec_curve_bits:
+            if dry_run:
+                return bytes(2 * -(-self.ec_curve_bits // 8) + 9)
+            return self.key.sign(data, ec.ECDSA(hashes.SHA256()))
         if dry_run:
             return bytes(self.signing_cert.public_key.bit_size // 8)
         return self.key.sign(data, padding.PKCS1v15(), hashes.SHA256())

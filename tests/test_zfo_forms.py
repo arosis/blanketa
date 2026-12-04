@@ -1,5 +1,6 @@
 """Opening, describing and filling ZFO forms: what the engine answers the page, and barcodes the forms draw."""
 import copy
+import hashlib
 import io
 import json
 import os
@@ -13,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 from cryptography import x509
-from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from lxml import etree
 from lxml import html as lxml_html
@@ -23,10 +24,12 @@ from pypdf.generic import (
     NameObject,
     TextStringObject,
 )
-from support import NS, ROOT, page_data, ui_source
+from support import NS, ROOT, TEST_TOKEN_ENV, needs_test_token, page_data, ui_source
 
 import app
 import barcode
+import certstore
+import zfo_sign
 import zfo_verify
 from zfoengine import api as engine
 from zfoengine import form_scripts
@@ -621,3 +624,23 @@ class ConditionsWrittenAsFunctions(unittest.TestCase):
         doc = engine.open_document(zipfile.ZipFile(ROOT / "samples/olk-dotace/form.zfo").read("form.fo"))
         engine.handle(doc, "store_val", {"field": "z_celkem", "value": "", "repe": "", "input_id": "z_celkem"})
         self.assertIn("z_celkem", [problem["field"] for problem in engine.handle(doc, "check_form", "")[0]["data"]])
+
+
+class SigningKeyTypes(unittest.TestCase):
+    FORM = zipfile.ZipFile(ROOT / "samples/dva-ucastnici/form.zfo").read("form.fo")
+
+    def test_zfo_refuses_an_ec_certificate(self):
+        key = serialization.load_pem_private_key((ROOT / "pki/user-ec.key").read_bytes(), None)
+        cert = x509.load_pem_x509_certificate((ROOT / "pki/user-ec.crt").read_bytes())
+        with self.assertRaises(ValueError) as refused:
+            zfo_sign.sign_form(self.FORM, key, cert)
+        self.assertEqual(str(refused.exception), "Podpis ZFO vyžaduje certifikát s\u00a0klíčem RSA.")
+
+    @needs_test_token
+    def test_zfo_signed_with_an_rsa_token_key_verifies(self):
+        der = x509.load_pem_x509_certificate((ROOT / "pki/user.crt").read_bytes()).public_bytes(serialization.Encoding.DER)
+        with mock.patch.dict(os.environ, TEST_TOKEN_ENV):
+            key, cert = certstore.load_identity(f"pkcs11:{hashlib.sha1(der).hexdigest()}", "1234")
+            signed = zfo_sign.sign_form(self.FORM, key, cert)
+        layers = zfo_verify.describe_signature_layers(etree.fromstring(signed))
+        self.assertTrue(layers[0]["intact"])
