@@ -92,7 +92,7 @@ window.zfoCertificates = (sessionToken, {rsaOnly = false} = {}) => {
   const fetchTokenIdentities = async () => {
     showTokenStatus('Hledám certifikáty na kartách…');
     try {
-      const response = await fetch('/token-identities');
+      const response = await fetch('/token-identities?s=' + sessionToken);
       if (!response.ok) { dropTokenIdentities((await response.text()) || TOKEN_LISTING_FAILED); return; }
       const keptSelection = select.value;
       tokenIdentities = await response.json();
@@ -108,7 +108,7 @@ window.zfoCertificates = (sessionToken, {rsaOnly = false} = {}) => {
   const clearPassword = () => { password.value = ''; };
   select.addEventListener('change', () => { clearPassword(); updatePasswordRow(); });
   tokenRetry.addEventListener('click', loadTokenIdentities);
-  fetch('/identities').then(response => response.json()).then(found => { systemIdentities = found; renderOptions(); loadTokenIdentities(); });
+  fetch('/identities').then(response => response.json()).then(found => { systemIdentities = found; renderOptions(select.value || undefined); });
   element.querySelector('[data-cert-add]').addEventListener('click', () => {
     const input = document.createElement('input');
     input.type = 'file';

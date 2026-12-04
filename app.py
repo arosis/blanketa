@@ -706,7 +706,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/identities":
             return self._send_json(certstore.signing_identities())
         if url.path == "/token-identities":
-            return self._send_token_identities()
+            return self._send_token_identities(url.query)
         if url.path == "/codelists-progress":
             progress = codelists.download_progress(first_query_value(url.query, "t"))
             return self._send_json(progress) if progress else self._send_not_found()
@@ -719,7 +719,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._serve_form_list()
         return self._serve_form_page(name, url.query)
 
-    def _send_token_identities(self):
+    def _send_token_identities(self, query):
+        if first_query_value(query, "s") not in SESSIONS:
+            return self._send_not_found()
         try:
             identities = certstore.token_identities()
         except (LookupError, RuntimeError, ValueError, OSError) as error:

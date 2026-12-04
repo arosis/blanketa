@@ -624,7 +624,10 @@ class SigningDialogCertificates(unittest.TestCase):
     const answer = (body, status = 200) => ({ok: status === 200, status, json: async () => body,
                                             text: async () => (typeof body === 'string' ? body : JSON.stringify(body))});
     const requests = [];
-    const serve = routes => { window.fetch = async url => { requests.push(url); return routes[url](); }; };
+    const requestedUrls = [];
+    const serve = routes => {
+      window.fetch = async url => { requestedUrls.push(url); const path = url.split('?')[0]; requests.push(path); return routes[path](); };
+    };
     const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setTimeout(resolve, 0)); };
     const build = (...args) => {
       const root = makeElement();
@@ -640,6 +643,7 @@ class SigningDialogCertificates(unittest.TestCase):
       const certificates = window.zfoCertificates('session', ...args);
       return {certificates, parts, root};
     };
+    const opened = (...args) => { const built = build(...args); built.certificates.refresh(); return built; };
     const optionsOf = parts => parts.select.children.filter(option => !option.isPlaceholder);
     const describe = option => ({text: option.textContent, disabled: option.disabled, title: option.title});
     const choose = (parts, id) => { parts.select.value = id; parts.select.fire('change'); };
@@ -653,7 +657,7 @@ class SigningDialogCertificates(unittest.TestCase):
         seen = self.run_dialog("""
             let release;
             serve({'/identities': async () => answer([SYSTEM]), '/token-identities': () => new Promise(resolve => { release = resolve; })});
-            const {parts} = build();
+            const {parts} = opened();
             await flush();
             const waiting = {status: parts['[data-cert-status]'].textContent, hidden: parts['[data-cert-status]'].hidden,
                              options: optionsOf(parts).map(option => option.textContent)};
@@ -669,13 +673,25 @@ class SigningDialogCertificates(unittest.TestCase):
         self.assertTrue(seen["options"][1].startswith("🔑 Jan a"))
         self.assertTrue(seen["done"])
 
+    def test_cards_are_not_read_before_the_dialog_opens(self):
+        seen = self.run_dialog("""
+            serve({'/identities': async () => answer([SYSTEM]), '/token-identities': async () => answer([token('a')])});
+            const {certificates} = build();
+            await flush();
+            const before = requests.filter(url => url === '/token-identities').length;
+            certificates.refresh();
+            await flush();
+            console.log(JSON.stringify({before, urls: requestedUrls.filter(url => url.startsWith('/token-identities'))}));
+        """)
+        self.assertEqual(seen, {"before": 0, "urls": ["/token-identities?s=session"]})
+
     def test_failed_token_listing_offers_retry(self):
         seen = self.run_dialog("""
             let failing = true;
             serve({'/identities': async () => answer([]),
                    '/token-identities': async () => (failing ? answer('Karta neodpověděla. Zkuste ji vytáhnout a znovu vložit.', 400)
                                                              : answer([token('a')]))});
-            const {parts} = build();
+            const {parts} = opened();
             await flush();
             const failed = {status: parts['[data-cert-status]'].textContent, retryHidden: parts['[data-cert-retry]'].hidden};
             failing = false;
@@ -693,7 +709,7 @@ class SigningDialogCertificates(unittest.TestCase):
     def test_unexplained_failure_of_the_token_listing_uses_the_general_text(self):
         seen = self.run_dialog("""
             serve({'/identities': async () => answer([]), '/token-identities': async () => { throw new Error('offline'); }});
-            const {parts} = build();
+            const {parts} = opened();
             await flush();
             console.log(JSON.stringify(parts['[data-cert-status]'].textContent));
         """)
@@ -702,9 +718,9 @@ class SigningDialogCertificates(unittest.TestCase):
     def test_ec_certificates_are_disabled_for_zfo(self):
         seen = self.run_dialog("""
             serve({'/identities': async () => answer([]), '/token-identities': async () => answer([token('a'), token('c', {key_type: 'ec'})])});
-            const zfo = build({rsaOnly: true});
+            const zfo = opened({rsaOnly: true});
             await flush();
-            const pdf = build();
+            const pdf = opened();
             await flush();
             console.log(JSON.stringify({zfo: optionsOf(zfo.parts).map(describe), pdf: optionsOf(pdf.parts).map(describe)}));
         """)
@@ -719,7 +735,7 @@ class SigningDialogCertificates(unittest.TestCase):
         seen = self.run_dialog("""
             serve({'/identities': async () => answer([{...SYSTEM, key_type: 'ec', unusable: 'Tento certifikát nejde použít.'}]),
                    '/token-identities': async () => answer([])});
-            const {parts} = build();
+            const {parts} = opened();
             await flush();
             console.log(JSON.stringify(optionsOf(parts).map(describe)));
         """)
@@ -731,7 +747,7 @@ class SigningDialogCertificates(unittest.TestCase):
         seen = self.run_dialog("""
             serve({'/identities': async () => answer([SYSTEM, {...SYSTEM, id: 'system:' + 'd'.repeat(40), subject: 'Dana'}]),
                    '/token-identities': async () => answer([token('e', {replaces: SYSTEM.id})])});
-            const {parts} = build();
+            const {parts} = opened();
             await flush();
             console.log(JSON.stringify(optionsOf(parts).map(option => option.value)));
         """)
@@ -741,7 +757,7 @@ class SigningDialogCertificates(unittest.TestCase):
         seen = self.run_dialog("""
             let release;
             serve({'/identities': async () => answer([SYSTEM]), '/token-identities': () => new Promise(resolve => { release = resolve; })});
-            const {parts} = build();
+            const {parts} = opened();
             await flush();
             choose(parts, SYSTEM.id);
             release(answer([token('e', {replaces: SYSTEM.id})]));
@@ -755,7 +771,7 @@ class SigningDialogCertificates(unittest.TestCase):
             serve({'/identities': async () => answer([SYSTEM, {...SYSTEM, id: 'file:' + 'f'.repeat(40), source: 'file', needs_password: true}]),
                    '/token-identities': async () => answer([token('a'), token('s', {token: false, software: true}),
                                                             token('p', {needs_password: false})])});
-            const {certificates, parts} = build();
+            const {certificates, parts} = opened();
             await flush();
             const labelOf = id => {
               choose(parts, id);
@@ -775,7 +791,7 @@ class SigningDialogCertificates(unittest.TestCase):
     def test_switching_certificates_clears_the_typed_pin(self):
         seen = self.run_dialog("""
             serve({'/identities': async () => answer([]), '/token-identities': async () => answer([token('a'), token('b')])});
-            const {certificates, parts} = build();
+            const {certificates, parts} = opened();
             await flush();
             choose(parts, 'pkcs11:' + 'a'.repeat(40));
             parts.input.value = '1234';
@@ -787,7 +803,7 @@ class SigningDialogCertificates(unittest.TestCase):
     def test_clearing_the_password_empties_the_field(self):
         seen = self.run_dialog("""
             serve({'/identities': async () => answer([]), '/token-identities': async () => answer([token('a')])});
-            const {certificates, parts} = build();
+            const {certificates, parts} = opened();
             await flush();
             choose(parts, 'pkcs11:' + 'a'.repeat(40));
             parts.input.value = '1234';
@@ -800,7 +816,7 @@ class SigningDialogCertificates(unittest.TestCase):
         seen = self.run_dialog("""
             let inserted = [];
             serve({'/identities': async () => answer([]), '/token-identities': async () => answer(inserted)});
-            const {certificates, parts} = build();
+            const {certificates, parts} = opened();
             await flush();
             const before = optionsOf(parts).length;
             inserted = [token('a')];
@@ -815,7 +831,7 @@ class SigningDialogCertificates(unittest.TestCase):
         seen = self.run_dialog("""
             let release;
             serve({'/identities': async () => answer([]), '/token-identities': () => new Promise(resolve => { release = resolve; })});
-            const {certificates} = build();
+            const {certificates} = opened();
             await flush();
             certificates.refresh();
             certificates.refresh();
@@ -830,7 +846,7 @@ class SigningDialogCertificates(unittest.TestCase):
             let failing = false;
             serve({'/identities': async () => answer([]),
                    '/token-identities': async () => (failing ? answer('Karta neodpověděla.', 400) : answer([token('a')]))});
-            const {certificates, parts} = build();
+            const {certificates, parts} = opened();
             await flush();
             const before = optionsOf(parts).length;
             failing = true;
@@ -843,7 +859,7 @@ class SigningDialogCertificates(unittest.TestCase):
     def test_a_typed_pin_is_no_longer_missing(self):
         seen = self.run_dialog("""
             serve({'/identities': async () => answer([]), '/token-identities': async () => answer([token('a')])});
-            const {certificates, parts} = build();
+            const {certificates, parts} = opened();
             await flush();
             choose(parts, 'pkcs11:' + 'a'.repeat(40));
             parts.input.value = '1234';

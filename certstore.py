@@ -113,6 +113,7 @@ MESSAGE_EC_UNUSABLE = "Tento certifikát zatím nejde použít k\u00a0podpisu."
 PKCS11_MECHANISMS = {("rsa", "sha1"): "rsa-sha1", ("rsa", "sha256"): "rsa-sha256", ("ec", "sha256"): "ecdsa-sha256"}
 HELPER_KNOWN_FAILURE = 2
 MESSAGE_CARD_FAILED = "Práce s kartou selhala."
+LISTED_TOKEN_ENTRIES = {}
 
 
 def helper_command():
@@ -175,14 +176,23 @@ class Pkcs11Key:
         return signature
 
 
+def _entries_by_thumbprint(entries):
+    by_thumbprint = {}
+    for entry in entries:
+        cert = x509.load_der_x509_certificate(base64.b64decode(entry["certificate"]))
+        by_thumbprint.setdefault(_thumbprint(cert.public_bytes(serialization.Encoding.DER)), (entry, cert))
+    return by_thumbprint
+
+
 def token_identities():
     system = {identity["id"]: identity for identity in signing_identities() if identity["source"] == "system"}
+    listed = _entries_by_thumbprint(_helper_entries())
+    LISTED_TOKEN_ENTRIES.clear()
+    LISTED_TOKEN_ENTRIES.update(listed)
     found = {}
-    for entry in _helper_entries():
-        cert = x509.load_der_x509_certificate(base64.b64decode(entry["certificate"]))
-        sha1 = _thumbprint(cert.public_bytes(serialization.Encoding.DER))
+    for sha1, (entry, cert) in listed.items():
         system_id = f"system:{sha1}"
-        if sha1 in found or (system_id in system and entry["key_type"] == "rsa"):
+        if system_id in system and entry["key_type"] == "rsa":
             continue
         identity = {"id": f"pkcs11:{sha1}", "subject": _common_name(cert), "source": "pkcs11",
                     "token": entry["hardware"], "software": not entry["hardware"],
@@ -195,15 +205,13 @@ def token_identities():
 
 
 def _load_token_identity(sha1, pin):
-    for entry in _helper_entries():
-        cert = x509.load_der_x509_certificate(base64.b64decode(entry["certificate"]))
-        if _thumbprint(cert.public_bytes(serialization.Encoding.DER)) == sha1:
-            if not pin and not entry["protected_auth"]:
-                raise ValueError(MESSAGE_PIN_REQUIRED)
-            key = Pkcs11Key(entry["module"], entry["serial"], entry["cka_id"], entry["key_type"],
-                            entry["protected_auth"], pin or "")
-            return key, cert
-    raise LookupError(MESSAGE_NO_CARD)
+    listed = LISTED_TOKEN_ENTRIES.get(sha1) or _entries_by_thumbprint(_helper_entries()).get(sha1)
+    if listed is None:
+        raise LookupError(MESSAGE_NO_CARD)
+    entry, cert = listed
+    if not pin and not entry["protected_auth"]:
+        raise ValueError(MESSAGE_PIN_REQUIRED)
+    return Pkcs11Key(entry["module"], entry["serial"], entry["cka_id"], entry["key_type"], entry["protected_auth"], pin or ""), cert
 
 
 def _files_index():

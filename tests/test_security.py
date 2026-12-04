@@ -656,6 +656,15 @@ class LocalServer(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.request("POST", f"{path}?s={session}", body=b"{}")[0], 404)
 
+    def test_card_listing_needs_a_session(self):
+        session = self.session_of("cuzk-test")
+        with mock.patch.object(app.certstore, "token_identities", return_value=[]) as listing:
+            for path in ("/token-identities", "/token-identities?s=unknown"):
+                with self.subTest(path=path):
+                    self.assertEqual(self.request("GET", path)[0], 404)
+            listing.assert_not_called()
+            self.assertEqual(self.request("GET", f"/token-identities?s={session}"), (200, b"[]"))
+
     def test_attachment_is_never_shown_inline(self):
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
         connection.request("GET", f"/attachment?s={self.session_of('isds-test')}&i=2", headers={"Host": f"127.0.0.1:{self.port}"})

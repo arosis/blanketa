@@ -31,9 +31,9 @@ def system_entry(sha1, key_type):
 @needs_test_token
 class TokenIdentitiesTest(unittest.TestCase):
     def setUp(self):
-        patcher = mock.patch.dict(os.environ, TEST_TOKEN_ENV)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for patcher in (mock.patch.dict(os.environ, TEST_TOKEN_ENV), mock.patch.dict(certstore.LISTED_TOKEN_ENTRIES, clear=True)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.rsa, self.ec = thumbprint("user.crt"), thumbprint("user-ec.crt")
 
     def listed(self, system=()):
@@ -85,6 +85,11 @@ class TokenIdentitiesTest(unittest.TestCase):
 
 
 class TokenHelperWithoutTokenTest(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch.dict(certstore.LISTED_TOKEN_ENTRIES, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_hanging_module_is_killed_at_the_time_limit(self):
         sleeper = [sys.executable, "-c", "import time; time.sleep(5)"]
         started = time.monotonic()
@@ -119,6 +124,21 @@ class TokenHelperWithoutTokenTest(unittest.TestCase):
         with mock.patch.object(certstore, "_helper_entries", return_value=[entry]):
             key, _certificate = certstore.load_identity(f"pkcs11:{thumbprint('user.crt')}", None)
         self.assertTrue(key.protected_auth)
+
+    def test_signing_uses_the_card_listed_for_the_dialog(self):
+        entry = self.entry_of_user_certificate(protected_auth=False)
+        with mock.patch.object(certstore, "_helper_entries", return_value=[entry]), \
+             mock.patch.object(certstore, "signing_identities", return_value=[]):
+            certstore.token_identities()
+        with mock.patch.object(certstore, "_helper_entries", side_effect=AssertionError("listed again")):
+            key, _certificate = certstore.load_identity(f"pkcs11:{thumbprint('user.crt')}", TEST_PIN)
+        self.assertEqual(("module", "serial", "01"), (key.module, key.serial, key.cka_id))
+
+    def test_certificate_missing_from_the_last_listing_is_looked_up_on_the_cards(self):
+        entry = self.entry_of_user_certificate(protected_auth=False)
+        with mock.patch.object(certstore, "_helper_entries", return_value=[entry]) as listing:
+            certstore.load_identity(f"pkcs11:{thumbprint('user.crt')}", TEST_PIN)
+        listing.assert_called_once()
 
     def test_pin_is_not_on_the_command_line(self):
         key = certstore.Pkcs11Key("module", "serial", "01", "rsa", False, TEST_PIN)
