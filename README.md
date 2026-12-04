@@ -1,6 +1,7 @@
 # Blanketa
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/arosis/blanketa/badge)](https://scorecard.dev/viewer/?uri=github.com/arosis/blanketa)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17465/badge)](https://www.bestpractices.dev/projects/17465)
 
 **Web: [blanketa.cz](https://blanketa.cz)** · autor: [Richard Winkler Bejr](https://winkler-bejrovi.cz)
 
