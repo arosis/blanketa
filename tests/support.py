@@ -107,3 +107,15 @@ def stylesheet(name, body, functions="", language="JScript"):
 
 def form_with_stylesheets(script, stylesheets, value=""):
     return (FORM_WITH_STYLESHEETS % (escape(value), "".join(stylesheets), quoteattr("{" + script + "}"))).encode()
+
+
+TEST_TOKEN_DIR = ROOT / "pki" / "softhsm"
+TEST_TOKEN_MODULE_FILE = TEST_TOKEN_DIR / "module"
+TEST_TOKEN_ENV = {
+    "SOFTHSM2_CONF": str(TEST_TOKEN_DIR / "softhsm2.conf"),
+    "ZFO_TEST_PKCS11_MODULE": TEST_TOKEN_MODULE_FILE.read_text().strip() if TEST_TOKEN_MODULE_FILE.exists() else "",
+}
+needs_test_token = unittest.skipUnless(
+    TEST_TOKEN_ENV["ZFO_TEST_PKCS11_MODULE"] and Path(TEST_TOKEN_ENV["ZFO_TEST_PKCS11_MODULE"]).exists(),
+    "needs the SoftHSM2 test token; run tools/make-test-pki.sh and tools/make-test-token.sh",
+)

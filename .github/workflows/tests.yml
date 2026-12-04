@@ -90,6 +90,8 @@ jobs:
         run: |
           # test_asic.py signs its samples with the test PKI.
           tools/make-test-pki.sh
+          sudo apt-get install -y softhsm2
+          tools/make-test-token.sh
           python -I -m unittest discover -s tests
       - name: Fuzz targets still run
         run: for t in zfo-signatures zfo-description pdf asic certificate trust-list revocation-list; do python -I tools/fuzz.py --check "$t"; done

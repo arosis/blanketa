@@ -26,6 +26,7 @@ pki/*.csr
 pki/*.srl
 pki/*.keychain-db
 pki/.fl*
+pki/softhsm/
 dist/
 
 # test coverage data

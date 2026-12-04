@@ -11,6 +11,8 @@ fonttools
 certifi
 # time zones for pyHanko where the system has none (Windows, minimal Linux)
 tzdata
+# PKCS#11 smart cards and tokens (pkcs11_helper.py)
+python-pkcs11
 
 # Build (build.sh, tools/build_desktop.py)
 pyinstaller
