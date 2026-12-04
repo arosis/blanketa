@@ -403,6 +403,35 @@ class VerifiedDownload(Downloads):
         self.assertFalse((self.apps / ".blanketa-update-0.5.0").exists())
         self.assertEqual(update_install.ready("0.4.0")["version"], "0.6.0")
 
+    def test_files_held_for_a_moment_after_writing_are_still_moved_into_place(self):
+        self.publish()
+        real_replace = os.replace
+        held_names = ("blanketa-0.5.0-linux-amd64.tar.gz.part", ".ready.json.")
+        refusals = {name: [PermissionError("in use")] * (certstore.REPLACE_ATTEMPTS - 1) for name in held_names}
+
+        def replace(source, target):
+            name = next((held for held in held_names if Path(source).name.startswith(held)), None)
+            if name is not None and refusals[name]:
+                raise refusals[name].pop()
+            real_replace(source, target)
+
+        with mock.patch.object(os, "replace", side_effect=replace), mock.patch.object(certstore, "time"):
+            self.assertEqual(self.download()["state"], "ready")
+        self.assertEqual(refusals, {name: [] for name in held_names})
+
+    def test_progress_record_held_by_another_window_does_not_hold_up_the_download(self):
+        self.publish()
+        real_replace = os.replace
+
+        def replace(source, target):
+            if Path(target).name == update_install.LOCK_FILE:
+                raise PermissionError("in use")
+            real_replace(source, target)
+
+        with mock.patch.object(os, "replace", side_effect=replace), mock.patch.object(certstore, "time") as clock:
+            self.assertEqual(self.download()["state"], "ready")
+        clock.sleep.assert_not_called()
+
 
 class Refused(Downloads):
     def test_wrong_digest_is_refused_and_cleaned(self):
@@ -503,6 +532,15 @@ class Refused(Downloads):
         self.publish()
         with mock.patch.object(update_install, "_outcome", side_effect=RuntimeError):
             self.assertEqual(self.download(), {"state": "failed", "version": "0.5.0", "percent": None, "error": "download"})
+
+    def test_failed_download_logs_its_cause(self):
+        self.publish()
+        del self.release.files[self.archive_url()]
+        with self.assertLogs("blanketa.update", "WARNING") as logged:
+            self.download()
+        self.assertEqual(len(logged.records), 1)
+        self.assertIn("0.5.0", logged.records[0].getMessage())
+        self.assertIsNotNone(logged.records[0].exc_info)
 
     def test_missing_file_or_network_failure_fails_cleanly(self):
         self.publish()

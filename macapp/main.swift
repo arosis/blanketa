@@ -42,11 +42,25 @@ enum ErrorReport {
     }
 }
 
-enum CrashReport {
-    private static var settings: URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/Blanketa/crash-report.json")
+enum ConfigFolder {
+    static var url: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Blanketa")
     }
+
+    static func appendingHandle(to name: String) -> FileHandle? {
+        let file = url.appendingPathComponent(name)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        if !FileManager.default.fileExists(atPath: file.path) {
+            FileManager.default.createFile(atPath: file.path, contents: nil)
+        }
+        guard let handle = try? FileHandle(forWritingTo: file) else { return nil }
+        handle.seekToEndOfFile()
+        return handle
+    }
+}
+
+enum CrashReport {
+    private static var settings: URL { ConfigFolder.url.appendingPathComponent("crash-report.json") }
 
     static func recordServerExit(code: Int32) {
         var stored = (try? Data(contentsOf: settings))
@@ -115,6 +129,9 @@ final class FormWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUI
         var env = ProcessInfo.processInfo.environment
         env["ZFO_MACSIGN"] = resources.appendingPathComponent("macsign").path
         server.environment = env
+        if let log = ConfigFolder.appendingHandle(to: "server.log") {
+            server.standardError = log
+        }
         let output = Pipe()
         server.standardOutput = output
         output.fileHandleForReading.readabilityHandler = { [weak self] handle in
