@@ -412,7 +412,7 @@ const queryOne = () => node, signDialog = node, closeMenus = () => {}, signature
 const localStorage = {setItem() {}}, signMode = () => 'field', setStatus = text => log.push(text);
 const timeStamp = {refresh: async () => log.push('refresh'), store: async () => { throw new Error('nejde'); }};
 let certSelect = {value: '', focus() {}};
-const certificates = {missingPasswordMessage: () => null};
+const certificates = {missingPasswordMessage: () => null, refresh() {}};
 """ + showSignDialog + actions + """
 (async () => {
   await actions.sign();

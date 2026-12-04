@@ -711,6 +711,8 @@ class SigningDialogCertificates(unittest.TestCase):
         self.assertEqual(seen["zfo"][0]["disabled"], False)
         self.assertEqual(seen["zfo"][1]["disabled"], True)
         self.assertEqual(seen["zfo"][1]["title"], "Podpis ZFO vyžaduje klíč RSA.")
+        self.assertTrue(seen["zfo"][1]["text"].endswith(" – jen pro PDF"))
+        self.assertNotIn("jen pro PDF", seen["zfo"][0]["text"])
         self.assertEqual([option["disabled"] for option in seen["pdf"]], [False, False])
 
     def test_unusable_certificates_are_disabled_with_their_reason(self):
@@ -723,6 +725,7 @@ class SigningDialogCertificates(unittest.TestCase):
         """)
         self.assertEqual(seen[0]["disabled"], True)
         self.assertEqual(seen[0]["title"], "Tento certifikát nejde použít.")
+        self.assertTrue(seen[0]["text"].endswith(" – zatím nejde použít"))
 
     def test_replaced_system_entry_disappears(self):
         seen = self.run_dialog("""
@@ -768,6 +771,74 @@ class SigningDialogCertificates(unittest.TestCase):
         self.assertIsNone(seen["file"]["message"])
         self.assertTrue(seen["pad"]["hidden"])
         self.assertIsNone(seen["pad"]["message"])
+
+    def test_switching_certificates_clears_the_typed_pin(self):
+        seen = self.run_dialog("""
+            serve({'/identities': async () => answer([]), '/token-identities': async () => answer([token('a'), token('b')])});
+            const {certificates, parts} = build();
+            await flush();
+            choose(parts, 'pkcs11:' + 'a'.repeat(40));
+            parts.input.value = '1234';
+            choose(parts, 'pkcs11:' + 'b'.repeat(40));
+            console.log(JSON.stringify(parts.input.value));
+        """)
+        self.assertEqual(seen, "")
+
+    def test_clearing_the_password_empties_the_field(self):
+        seen = self.run_dialog("""
+            serve({'/identities': async () => answer([]), '/token-identities': async () => answer([token('a')])});
+            const {certificates, parts} = build();
+            await flush();
+            choose(parts, 'pkcs11:' + 'a'.repeat(40));
+            parts.input.value = '1234';
+            certificates.clearPassword();
+            console.log(JSON.stringify(parts.input.value));
+        """)
+        self.assertEqual(seen, "")
+
+    def test_reopening_the_dialog_lists_the_cards_again(self):
+        seen = self.run_dialog("""
+            let inserted = [];
+            serve({'/identities': async () => answer([]), '/token-identities': async () => answer(inserted)});
+            const {certificates, parts} = build();
+            await flush();
+            const before = optionsOf(parts).length;
+            inserted = [token('a')];
+            certificates.refresh();
+            await flush();
+            console.log(JSON.stringify({before, after: optionsOf(parts).length,
+                                        requests: requests.filter(url => url === '/token-identities').length}));
+        """)
+        self.assertEqual(seen, {"before": 0, "after": 1, "requests": 2})
+
+    def test_refresh_does_not_run_two_listings_at_once(self):
+        seen = self.run_dialog("""
+            let release;
+            serve({'/identities': async () => answer([]), '/token-identities': () => new Promise(resolve => { release = resolve; })});
+            const {certificates} = build();
+            await flush();
+            certificates.refresh();
+            certificates.refresh();
+            release(answer([]));
+            await flush();
+            console.log(JSON.stringify(requests.filter(url => url === '/token-identities').length));
+        """)
+        self.assertEqual(seen, 1)
+
+    def test_failed_refresh_removes_the_cards_listed_before(self):
+        seen = self.run_dialog("""
+            let failing = false;
+            serve({'/identities': async () => answer([]),
+                   '/token-identities': async () => (failing ? answer('Karta neodpověděla.', 400) : answer([token('a')]))});
+            const {certificates, parts} = build();
+            await flush();
+            const before = optionsOf(parts).length;
+            failing = true;
+            certificates.refresh();
+            await flush();
+            console.log(JSON.stringify({before, after: optionsOf(parts).length, status: parts['[data-cert-status]'].textContent}));
+        """)
+        self.assertEqual(seen, {"before": 1, "after": 0, "status": "Karta neodpověděla."})
 
     def test_a_typed_pin_is_no_longer_missing(self):
         seen = self.run_dialog("""

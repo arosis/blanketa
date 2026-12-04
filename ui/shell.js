@@ -1218,7 +1218,7 @@
       signatures = result.signatures; changed = false; renderSignatures();
       savedStatus('Uloženo do', result.saved);
     },
-    save: () => { closeMenus(); signDialog.returnValue = ''; signDialog.showModal(); certSelect.focus(); },
+    save: () => { closeMenus(); signDialog.returnValue = ''; signDialog.showModal(); certSelect.focus(); certificates.refresh(); },
     sign: async () => {
       await queue;
       if (!certSelect.value) { setStatus('Vyber certifikát pro podpis.'); actions.save(); return; }
@@ -1226,8 +1226,9 @@
       if (missingPassword) { setStatus(missingPassword); actions.save(); return; }
       certificates.remember();
       setStatus('Podepisuji… (token si může vyžádat PIN)');
-      const response = await fetch('/save?s=' + SESSION + '&cert=' + encodeURIComponent(certSelect.value),
-                              {method: 'POST', body: JSON.stringify({password: certificates.password()})});
+      const body = JSON.stringify({password: certificates.password()});
+      certificates.clearPassword();
+      const response = await fetch('/save?s=' + SESSION + '&cert=' + encodeURIComponent(certSelect.value), {method: 'POST', body});
       if (!response.ok) { setStatus('Chyba: ' + await response.text()); return; }
       const result = await response.json();
       signatures = result.signatures; changed = false; renderSignatures();

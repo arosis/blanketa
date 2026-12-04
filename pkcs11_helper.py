@@ -1,10 +1,4 @@
-"""Lists and signs with certificates on smart cards and tokens through PKCS#11, in a process of its own.
-
-    pkcs11_helper.py list
-    pkcs11_helper.py sign MODULE SERIAL CKA_ID_HEX MECHANISM     stdin: PIN, a newline, the data to sign
-
-A vendor module can crash or hang, so the app runs this file as a subprocess. The PIN travels only on stdin.
-"""
+"""A vendor module can crash or hang, so this runs as a child process; the PIN travels only on stdin."""
 import base64
 import hashlib
 import json
@@ -247,7 +241,7 @@ def run_list(stdout, stderr):
     return 0
 
 
-def run_sign(arguments, stdin, stdout):
+def run_sign(arguments, stdout):
     if len(arguments) != 4 or arguments[3] not in MECHANISM_HASHES:
         raise KnownFailure(MESSAGE_BAD_ARGUMENTS)
     module, serial, key_id_hex, mechanism = arguments
@@ -255,21 +249,20 @@ def run_sign(arguments, stdin, stdout):
         key_id = bytes.fromhex(key_id_hex)
     except ValueError:
         raise KnownFailure(MESSAGE_BAD_ARGUMENTS) from None
-    pin, data = split_pin_and_data(stdin.read())
+    pin, data = split_pin_and_data(binary_stream(sys.stdin, 0, "rb").read())
     signature = sign_with_token(module, serial, key_id, mechanism, pin, data)
     stdout.write(base64.b64encode(signature))
     return 0
 
 
 def main(args):
-    stdin = binary_stream(sys.stdin, 0, "rb")
     stdout = binary_stream(sys.stdout, 1, "wb")
     stderr = binary_stream(sys.stderr, 2, "wb")
     try:
         if args[:1] == ["list"] and len(args) == 1:
             return run_list(stdout, stderr)
         if args[:1] == ["sign"]:
-            return run_sign(args[1:], stdin, stdout)
+            return run_sign(args[1:], stdout)
         raise KnownFailure(MESSAGE_BAD_ARGUMENTS)
     except KnownFailure as failure:
         stderr.write(f"{failure}\n".encode("utf-8"))

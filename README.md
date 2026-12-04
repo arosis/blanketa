@@ -15,9 +15,9 @@ Podepisuje se certifikátem:
 
 | Systém | Odkud certifikát |
 |---|---|
-| macOS | klíčenka a tokeny (CryptoTokenKit); další karty přes PKCS#11 |
+| macOS | klíčenka a tokeny (CryptoTokenKit); další karty přes PKCS#11 |
 | Windows | úložiště certifikátů uživatele včetně čipových karet; další karty přes PKCS#11 |
-| Linux | karty a tokeny přes PKCS#11 |
+| Linux | karty a tokeny přes PKCS#11 |
 | všude | soubor `.pfx` / `.p12` přidaný v dialogu podpisu; heslo se zadává při podpisu a neukládá se |
 
 Formuláře podepsané Blanketou otevře i Software602 Form Filler a podpis uzná.
@@ -302,7 +302,7 @@ Kontrola podpisu bez okna (používá ji i CI):
 - Odesílání na portály (submit) není podporované.
 - PDF formuláře XFA nejsou podporované; Blanketa na ně při otevření upozorní.
 - Aplikace není notarizovaná (macOS) ani podepsaná certifikátem vydavatele (Windows), takže oba systémy při prvním spuštění varují; jak ji přesto otevřít, popisuje [Stažení a instalace](#stažení-a-instalace).
-- Karty a tokeny: certifikáty, které systém už nabízí (klíčenka a CryptoTokenKit na macOS, úložiště na Windows), nepotřebují nic navíc. Ostatní karty čtou přes PKCS#11 a k tomu je potřeba software výrobce karty nebo OpenSC; občanský průkaz s čipem vyžaduje software Ministerstva vnitra pro eObčanku. Balíček `.deb` doporučuje `p11-kit`, `opensc` a `pcscd`. Nabízí se i softwarová úložiště PKCS#11, označená „softwarové úložiště“. Klíče ECDSA podepíšou PDF, ZFO jen klíče RSA. Ověřeno je to na SoftHSM2 v automatických testech a čtení občanského průkazu na macOS (jen výpis, testovací karta certifikát neobsahuje); podpis skutečnou kartou zatím ověřený není.
+- Karty a tokeny: certifikáty, které systém už nabízí (klíčenka a CryptoTokenKit na macOS, úložiště na Windows), nepotřebují nic navíc. Ostatní karty se čtou přes PKCS#11 a k tomu je potřeba software výrobce karty nebo OpenSC; občanský průkaz s čipem vyžaduje software Ministerstva vnitra pro eObčanku. Balíček `.deb` doporučuje `p11-kit`, `opensc` a `pcscd`. Nabízí se i softwarová úložiště PKCS#11, označená „softwarové úložiště“. Klíče ECDSA podepíšou PDF, ZFO jen klíče RSA. Ověřeno je to na SoftHSM2 v automatických testech a čtení občanského průkazu na macOS (jen výpis, testovací karta certifikát neobsahuje); podpis skutečnou kartou zatím ověřený není.
 
 ## Důvěryhodnost podpisů
 

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Test token for PKCS#11 tests without a real card: a SoftHSM2 token "Blanketa TEST" (user PIN 1234) holding the RSA
-# test identity (CKA_ID 01) and a new EC P-256 one (CKA_ID 02) from pki/. Run tools/make-test-pki.sh first. Output goes to
+# test identity (CKA_ID 01) and the EC P-256 one (CKA_ID 02) from pki/ (user-ec.*, made by make-test-pki.sh). Run tools/make-test-pki.sh first. Output goes to
 # pki/softhsm/ (or the directory given); the module path lands in its file "module". Never use it for anything but tests.
 #   tools/make-test-token.sh [DIR]
 # Needs softhsm2-util (brew install softhsm, apt-get install softhsm2) and Python with python-pkcs11 (PYTHON=... to choose).
@@ -19,12 +19,6 @@ for candidate in /opt/homebrew/lib/softhsm/libsofthsm2.so /usr/local/lib/softhsm
   if [ -f "$candidate" ]; then module="$candidate"; break; fi
 done
 [ -n "$module" ] || { echo "SoftHSM2 module not found" >&2; exit 1; }
-
-openssl ecparam -name prime256v1 -genkey -noout -out "$PKI/user-ec.key"
-openssl req -new -key "$PKI/user-ec.key" -out "$PKI/user-ec.csr" \
-  -subj "/C=CZ/O=Blanketa TEST/CN=Testovaci Podepisujici EC/serialNumber=TEST0002"
-openssl x509 -req -in "$PKI/user-ec.csr" -CA "$PKI/ca.crt" -CAkey "$PKI/ca.key" -CAcreateserial \
-  -out "$PKI/user-ec.crt" -days 365 -extfile "$PKI/ca.cnf" -extensions v3_user
 
 rm -rf "$DIR/tokens" "$DIR/softhsm2.conf" "$DIR/module"
 mkdir -p "$DIR/tokens"

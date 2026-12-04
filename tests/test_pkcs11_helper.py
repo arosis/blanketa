@@ -139,6 +139,18 @@ class TestHelperWithoutToken(unittest.TestCase):
     def test_pin_framing_keeps_utf8_and_binary_data(self):
         self.assertEqual(pkcs11_helper.split_pin_and_data("píň\n".encode() + b"\n\x00\xff"), ("píň", b"\n\x00\xff"))
 
+    def test_listing_does_not_need_standard_input(self):
+        real_fdopen = os.fdopen
+
+        def fdopen_without_stdin(descriptor, *args, **kwargs):
+            if descriptor == 0:
+                raise OSError("bad file descriptor")
+            return real_fdopen(descriptor, *args, **kwargs)
+
+        with (mock.patch.object(sys, "stdin", None), mock.patch.object(os, "fdopen", fdopen_without_stdin),
+              mock.patch.object(pkcs11_helper, "run_list", return_value=0)):
+            self.assertEqual(0, pkcs11_helper.main(["list"]))
+
     def test_wrong_pin_on_the_final_try_warns_about_blocking(self):
         from pkcs11 import TokenFlag
 

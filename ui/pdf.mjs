@@ -286,19 +286,23 @@ const signWithoutStampIfWanted = (reason, placement) => {
   stampFailedDialog.returnValue = '';
   stampFailedDialog.addEventListener('close', () => {
     if (stampFailedDialog.returnValue === 'sign') signWith(placement, null);
-    else setStatus('Podepisování zrušeno');
+    else { certificates.clearPassword(); setStatus('Podepisování zrušeno'); }
   }, {once: true});
   stampFailedDialog.showModal();
 };
 const signWith = async (placement, stamp = timeStamp.wanted()) => {
   setStatus(stamp ? 'Podepisuji a žádám o časové razítko…' : 'Podepisuji… (token si může vyžádat PIN)');
+  const password = certificates.password();
+  let keepPasswordForRetry = false;
   try {
     await showSavedDocument(await postChangedValues('/pdf-save', '&cert=' + encodeURIComponent(certSelect.value),
-                           {placement, password: certificates.password(), time_stamp: stamp}), 'Podepsáno a uloženo jako');
+                           {placement, password, time_stamp: stamp}), 'Podepsáno a uloženo jako');
     zfoSupportReminder(SESSION, status);
   } catch (error) {
-    if (error.status === TIME_STAMP_UNAVAILABLE) signWithoutStampIfWanted(error.message, placement);
+    if (error.status === TIME_STAMP_UNAVAILABLE) { keepPasswordForRetry = true; signWithoutStampIfWanted(error.message, placement); }
     else setStatus('Chyba: ' + error.message);
+  } finally {
+    if (!keepPasswordForRetry) certificates.clearPassword();
   }
 };
 const MIN_DRAGGED_BOX_PX = 12, SIGNATURE_WIDTH_PT = 180, SIGNATURE_HEIGHT_PT = 60;
@@ -376,6 +380,7 @@ const showSignDialog = () => {
   signDialog.returnValue = '';
   signDialog.showModal();
   certSelect.focus();
+  certificates.refresh();
 };
 const zoomTo = scale => { autoFit = false; viewer.currentScale = Math.min(4, Math.max(.25, scale)); };
 const actions = {

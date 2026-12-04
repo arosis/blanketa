@@ -112,6 +112,7 @@ MESSAGE_PIN_REQUIRED = "Zadejte PIN."
 MESSAGE_EC_UNUSABLE = "Tento certifikát zatím nejde použít k\u00a0podpisu."
 PKCS11_MECHANISMS = {("rsa", "sha1"): "rsa-sha1", ("rsa", "sha256"): "rsa-sha256", ("ec", "sha256"): "ecdsa-sha256"}
 HELPER_KNOWN_FAILURE = 2
+MESSAGE_CARD_FAILED = "Práce s kartou selhala."
 
 
 def helper_command():
@@ -127,14 +128,21 @@ def _run_pkcs11_helper(args, stdin, timeout):
     except subprocess.TimeoutExpired:
         raise RuntimeError(MESSAGE_CARD_UNRESPONSIVE) from None
     if result.returncode == HELPER_KNOWN_FAILURE:
-        raise RuntimeError(result.stderr.decode(errors="replace").strip())
+        lines = result.stderr.decode(errors="replace").strip().splitlines()
+        raise RuntimeError(lines[-1].strip() if lines else MESSAGE_CARD_FAILED)
     if result.returncode:
-        raise RuntimeError("Práce s kartou selhala.")
+        raise RuntimeError(MESSAGE_CARD_FAILED)
     return result.stdout
 
 
 def _helper_entries():
-    return json.loads(_run_pkcs11_helper(["list"], b"", PKCS11_LIST_TIMEOUT))
+    try:
+        entries = json.loads(_run_pkcs11_helper(["list"], b"", PKCS11_LIST_TIMEOUT))
+    except json.JSONDecodeError:
+        raise RuntimeError(MESSAGE_CARD_FAILED) from None
+    if not isinstance(entries, list):
+        raise RuntimeError(MESSAGE_CARD_FAILED)
+    return entries
 
 
 def _thumbprint(der):
@@ -155,7 +163,12 @@ class Pkcs11Key:
         timeout = PKCS11_PROTECTED_SIGN_TIMEOUT if self.protected_auth else PKCS11_SIGN_TIMEOUT
         output = _run_pkcs11_helper(["sign", self.module, self.serial, self.cka_id, mechanism], pin + b"\n" + data,
                                     timeout)
-        signature = base64.b64decode(output.strip())
+        try:
+            signature = base64.b64decode(output.strip(), validate=True)
+        except ValueError:
+            raise RuntimeError(MESSAGE_CARD_FAILED) from None
+        if not signature:
+            raise RuntimeError(MESSAGE_CARD_FAILED)
         if self.key_type == "ec":
             half = len(signature) // 2
             return encode_dss_signature(int.from_bytes(signature[:half], "big"), int.from_bytes(signature[half:], "big"))

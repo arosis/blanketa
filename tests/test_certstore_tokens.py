@@ -122,7 +122,7 @@ class TokenHelperWithoutTokenTest(unittest.TestCase):
 
     def test_pin_is_not_on_the_command_line(self):
         key = certstore.Pkcs11Key("module", "serial", "01", "rsa", False, TEST_PIN)
-        finished = subprocess.CompletedProcess([], 0, b"", b"")
+        finished = subprocess.CompletedProcess([], 0, b"c2ln", b"")
         with mock.patch.object(subprocess, "run", return_value=finished) as run:
             key.sign(b"data", PKCS1v15(), hashes.SHA256())
         self.assertTrue(run.called)
@@ -133,11 +133,36 @@ class TokenHelperWithoutTokenTest(unittest.TestCase):
 
     def test_protected_authentication_path_sends_an_empty_pin_and_waits_longer(self):
         key = certstore.Pkcs11Key("module", "serial", "01", "rsa", True, TEST_PIN)
-        finished = subprocess.CompletedProcess([], 0, b"", b"")
+        finished = subprocess.CompletedProcess([], 0, b"c2ln", b"")
         with mock.patch.object(subprocess, "run", return_value=finished) as run:
             key.sign(b"data", PKCS1v15(), hashes.SHA256())
         self.assertEqual(b"\ndata", run.call_args.kwargs["input"])
         self.assertEqual(certstore.PKCS11_PROTECTED_SIGN_TIMEOUT, run.call_args.kwargs["timeout"])
+
+    def helper_result(self, returncode, stdout=b"", stderr=b""):
+        return mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], returncode, stdout, stderr))
+
+    def test_only_the_last_line_of_a_known_failure_reaches_the_user(self):
+        stderr = b"APDU 00 a4 04 00\nAPDU 90 00\nKarta podpis odm\xc3\xadtla.\n\n"
+        with self.helper_result(certstore.HELPER_KNOWN_FAILURE, stderr=stderr):
+            with self.assertRaises(RuntimeError) as raised:
+                certstore._run_pkcs11_helper(["list"], b"", 1)
+        self.assertEqual("Karta podpis odmítla.", str(raised.exception))
+
+    def test_empty_signature_from_the_helper_is_a_failure(self):
+        key = certstore.Pkcs11Key("module", "serial", "01", "rsa", False, TEST_PIN)
+        for output in (b"", b"\n", b"not base64!"):
+            with self.helper_result(0, output):
+                with self.assertRaises(RuntimeError) as raised:
+                    key.sign(b"data", PKCS1v15(), hashes.SHA256())
+            self.assertEqual("Práce s kartou selhala.", str(raised.exception))
+
+    def test_unreadable_listing_from_the_helper_is_a_failure(self):
+        for output in (b"", b"{broken", b"{}"):
+            with self.helper_result(0, output):
+                with self.assertRaises(RuntimeError) as raised:
+                    certstore._helper_entries()
+            self.assertEqual("Práce s kartou selhala.", str(raised.exception))
 
     def test_unsupported_hash_is_refused(self):
         key = certstore.Pkcs11Key("module", "serial", "01", "rsa", False, TEST_PIN)

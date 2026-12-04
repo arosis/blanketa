@@ -1,5 +1,5 @@
 #!/bin/bash
-# Test PKI for signing without a real certificate: an untrusted CA, one signing certificate (user.pfx) and, on
+# Test PKI for signing without a real certificate: an untrusted CA, one RSA signing certificate (user.pfx), an EC one (user-ec.*) and, on
 # macOS, a keychain holding it. Windows and Linux use user.pfx (Windows can also import it into its store). Output goes to pki/ (or the directory given). Never use these for anything but tests.
 #   tools/make-test-pki.sh [DIR]
 # The keychain password is "test" (app.py's default ZFO_TEST_KEYCHAIN_PASSWORD).
@@ -17,6 +17,11 @@ openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.crt -days 365 -
 openssl req -newkey rsa:2048 -nodes -keyout user.key -out user.csr \
   -subj "/C=CZ/O=Blanketa TEST/CN=Testovaci Podepisujici/serialNumber=TEST0001"
 openssl x509 -req -in user.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out user.crt -days 365 \
+  -extfile "$cnf" -extensions v3_user
+openssl ecparam -name prime256v1 -genkey -noout -out user-ec.key
+openssl req -new -key user-ec.key -out user-ec.csr \
+  -subj "/C=CZ/O=Blanketa TEST/CN=Testovaci Podepisujici EC/serialNumber=TEST0002"
+openssl x509 -req -in user-ec.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out user-ec.crt -days 365 \
   -extfile "$cnf" -extensions v3_user
 # 3DES/SHA-1 so that older Windows versions can import it as well.
 openssl pkcs12 -export -inkey user.key -in user.crt -certfile ca.crt -out user.pfx -passout pass:test \

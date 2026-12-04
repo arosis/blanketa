@@ -56,9 +56,14 @@ window.zfoCertificates = (sessionToken, {rsaOnly = false} = {}) => {
   const optionText = identity => (identity.token ? '🔑 ' : '') + identity.subject + (identity.source === 'test' ? ' (TEST)' : '')
     + (identity.source === 'file' ? ' (soubor)' : '') + (identity.software ? ' (softwarové úložiště)' : '')
     + (identity.not_after ? ' – do ' + identity.not_after : '');
-  const refusalOf = identity => identity.unusable || (rsaOnly && identity.key_type === 'ec' ? 'Podpis ZFO vyžaduje klíč RSA.' : '');
+  const refusalOf = identity => {
+    if (identity.unusable) return {title: identity.unusable, note: ' – zatím nejde použít'};
+    if (rsaOnly && identity.key_type === 'ec') return {title: 'Podpis ZFO vyžaduje klíč RSA.', note: ' – jen pro PDF'};
+    return null;
+  };
   const renderOptions = wanted => {
     const identities = listedIdentities();
+    const previousValue = select.value;
     select.innerHTML = identities.length ? '<option value="">Vyber certifikát pro podpis…</option>'
                                    : '<option value="">Žádný podpisový certifikát – přidejte ho ze souboru</option>';
     for (const identity of identities) {
@@ -66,11 +71,12 @@ window.zfoCertificates = (sessionToken, {rsaOnly = false} = {}) => {
       option.value = identity.id;
       option.textContent = optionText(identity);
       const refusal = refusalOf(identity);
-      if (refusal) { option.disabled = true; option.title = refusal; }
+      if (refusal) { option.disabled = true; option.title = refusal.title; option.textContent += refusal.note; }
       select.append(option);
     }
     try { wanted ??= localStorage.getItem('zfo-cert'); } catch {}
     if (identities.some(identity => identity.id === wanted && !refusalOf(identity))) select.value = wanted;
+    if (select.value !== previousValue) password.value = '';
     updatePasswordRow();
   };
   const showTokenStatus = (text, canRetry = false) => {
@@ -78,21 +84,29 @@ window.zfoCertificates = (sessionToken, {rsaOnly = false} = {}) => {
     tokenStatus.hidden = !text;
     tokenRetry.hidden = !canRetry;
   };
-  const loadTokenIdentities = async () => {
+  const dropTokenIdentities = text => {
+    tokenIdentities = [];
+    renderOptions(select.value || undefined);
+    showTokenStatus(text, true);
+  };
+  const fetchTokenIdentities = async () => {
     showTokenStatus('Hledám certifikáty na kartách…');
     try {
       const response = await fetch('/token-identities');
-      if (!response.ok) { showTokenStatus((await response.text()) || TOKEN_LISTING_FAILED, true); return; }
+      if (!response.ok) { dropTokenIdentities((await response.text()) || TOKEN_LISTING_FAILED); return; }
       const keptSelection = select.value;
       tokenIdentities = await response.json();
       const replacement = tokenIdentities.find(identity => identity.replaces === keptSelection);
       renderOptions(replacement ? replacement.id : keptSelection || undefined);
       showTokenStatus('');
     } catch {
-      showTokenStatus(TOKEN_LISTING_FAILED, true);
+      dropTokenIdentities(TOKEN_LISTING_FAILED);
     }
   };
-  select.addEventListener('change', updatePasswordRow);
+  let listing = null;
+  const loadTokenIdentities = () => (listing ??= fetchTokenIdentities().finally(() => { listing = null; }));
+  const clearPassword = () => { password.value = ''; };
+  select.addEventListener('change', () => { clearPassword(); updatePasswordRow(); });
   tokenRetry.addEventListener('click', loadTokenIdentities);
   fetch('/identities').then(response => response.json()).then(found => { systemIdentities = found; renderOptions(); loadTokenIdentities(); });
   element.querySelector('[data-cert-add]').addEventListener('click', () => {
@@ -117,6 +131,8 @@ window.zfoCertificates = (sessionToken, {rsaOnly = false} = {}) => {
   return {
     element, select,
     password: () => (passwordRow.hidden ? null : password.value),
+    clearPassword,
+    refresh: loadTokenIdentities,
     missingPasswordMessage: () => {
       const identity = selectedIdentity();
       if (identity?.source !== 'pkcs11' || !identity.needs_password || password.value) return null;
