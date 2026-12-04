@@ -22,8 +22,13 @@ LINUX_P11_KIT_PROXIES = [
     "/usr/lib64/p11-kit-proxy.so",
     "/usr/lib/p11-kit-proxy.so",
 ]
+WINDOWS_DIRECTORY = Path(os.environ.get("SystemRoot", r"C:\Windows"))
 SYSTEM_MODULES = {
-    "linux": [*LINUX_P11_KIT_PROXIES, "/usr/lib/eOPCZE/libeopczep11.so"],
+    "linux": [
+        *LINUX_P11_KIT_PROXIES,
+        "/usr/lib/x86_64-linux-gnu/libeop2v1czep11.so",
+        "/usr/lib/x86_64-linux-gnu/libeopczep11.so",
+    ],
     "darwin": [
         "/usr/local/lib/eOPCZE/libeop2v1czep11.dylib",
         "/usr/local/lib/eOPCZE/libeopczep11.dylib",
@@ -31,7 +36,8 @@ SYSTEM_MODULES = {
     ],
     "win32": [
         r"C:\Program Files\OpenSC Project\OpenSC\pkcs11\opensc-pkcs11.dll",
-        r"C:\Program Files\eOPCZE\eopczep11.dll",
+        str(WINDOWS_DIRECTORY / "System32" / "eop2v1czep11.dll"),
+        str(WINDOWS_DIRECTORY / "System32" / "eopczep11.dll"),
     ],
 }
 DIGEST_INFO_PREFIXES = {
@@ -77,8 +83,42 @@ def key_type_of(certificate):
     return None
 
 
+def is_end_entity_signing_certificate(certificate):
+    try:
+        if certificate.extensions.get_extension_for_class(x509.BasicConstraints).value.ca:
+            return False
+    except x509.ExtensionNotFound:
+        pass
+    try:
+        key_usage = certificate.extensions.get_extension_for_class(x509.KeyUsage).value
+    except x509.ExtensionNotFound:
+        return True
+    return key_usage.digital_signature or key_usage.content_commitment
+
+
+def is_listable(certificate, has_visible_key, is_login_required):
+    return (has_visible_key or is_login_required) and is_end_entity_signing_certificate(certificate)
+
+
+def login_credential(token, pin):
+    import pkcs11
+
+    if not pin and token.flags & pkcs11.TokenFlag.PROTECTED_AUTHENTICATION_PATH:
+        return pkcs11.PROTECTED_AUTH
+    return pin
+
+
 def token_serial(token):
     return token.serial.decode("ascii", "replace").strip()
+
+
+def has_visible_key(session, key_id):
+    from pkcs11 import Attribute, ObjectClass
+
+    for key_class in (ObjectClass.PRIVATE_KEY, ObjectClass.PUBLIC_KEY):
+        if list(session.get_objects({Attribute.CLASS: key_class, Attribute.ID: key_id})):
+            return True
+    return False
 
 
 def listed_certificates(module, token):
@@ -87,16 +127,17 @@ def listed_certificates(module, token):
 
     entries = []
     slot_flags = token.slot.flags
+    is_login_required = bool(token.flags & TokenFlag.LOGIN_REQUIRED)
     with token.open() as session:
         certificate_objects = list(session.get_objects(
             {Attribute.CLASS: ObjectClass.CERTIFICATE, Attribute.CERTIFICATE_TYPE: CertificateType.X_509}
         ))
         for certificate_object in certificate_objects:
             key_id = certificate_object[Attribute.ID]
-            has_private_key = bool(list(session.get_objects({Attribute.CLASS: ObjectClass.PRIVATE_KEY, Attribute.ID: key_id})))
             der = certificate_object[Attribute.VALUE]
-            key_type = key_type_of(x509.load_der_x509_certificate(der))
-            if not has_private_key or key_type is None:
+            certificate = x509.load_der_x509_certificate(der)
+            key_type = key_type_of(certificate)
+            if key_type is None or not is_listable(certificate, has_visible_key(session, key_id), is_login_required):
                 continue
             entries.append({
                 "module": module,
@@ -111,7 +152,11 @@ def listed_certificates(module, token):
     return entries
 
 
-def list_entries():
+def note_skipped(module, failure, stderr):
+    stderr.write(f"{module}: {type(failure).__name__}\n".encode("utf-8"))
+
+
+def list_entries(stderr):
     import pkcs11
 
     entries = []
@@ -120,10 +165,10 @@ def list_entries():
             for slot in pkcs11.lib(module).get_slots(token_present=True):
                 try:
                     entries.extend(listed_certificates(module, slot.get_token()))
-                except Exception:
-                    continue
-        except Exception:
-            continue
+                except Exception as failure:
+                    note_skipped(module, failure, stderr)
+        except Exception as failure:
+            note_skipped(module, failure, stderr)
     return entries
 
 
@@ -168,7 +213,7 @@ def sign_with_token(module, serial, key_id, mechanism, pin, data):
     to_sign = digest_to_sign(mechanism, data)
     pkcs11_mechanism = Mechanism.RSA_PKCS if mechanism.startswith("rsa-") else Mechanism.ECDSA
     try:
-        with token.open(user_pin=pin) as session:
+        with token.open(user_pin=login_credential(token, pin)) as session:
             keys = list(session.get_objects({Attribute.CLASS: ObjectClass.PRIVATE_KEY, Attribute.ID: key_id}))
             if not keys:
                 raise KnownFailure(MESSAGE_KEY_GONE)
@@ -183,8 +228,8 @@ def sign_with_token(module, serial, key_id, mechanism, pin, data):
         raise KnownFailure(MESSAGE_SIGNING_FAILED) from None
 
 
-def run_list(stdout):
-    stdout.write(json.dumps(list_entries()).encode("ascii"))
+def run_list(stdout, stderr):
+    stdout.write(json.dumps(list_entries(stderr)).encode("ascii"))
     return 0
 
 
@@ -204,7 +249,7 @@ def main(args):
     stderr = binary_stream(sys.stderr, 2, "wb")
     try:
         if args[:1] == ["list"] and len(args) == 1:
-            return run_list(stdout)
+            return run_list(stdout, stderr)
         if args[:1] == ["sign"]:
             return run_sign(args[1:], stdin, stdout)
         raise KnownFailure(MESSAGE_BAD_ARGUMENTS)

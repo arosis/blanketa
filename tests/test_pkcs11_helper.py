@@ -1,4 +1,5 @@
 import base64
+import datetime
 import json
 import os
 import subprocess
@@ -117,6 +118,38 @@ class TestHelperWithoutToken(unittest.TestCase):
                          "Nesprávný PIN. Další chybný pokus kartu zablokuje.")
         self.assertEqual(pkcs11_helper.final_try_or_wrong_pin_message(Token(TokenFlag.USER_PIN_COUNT_LOW)), "Nesprávný PIN.")
 
+    def test_ca_and_non_signing_certificates_are_not_listed(self):
+        def certificate(is_ca, **key_usage):
+            key = ec.generate_private_key(ec.SECP256R1())
+            name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "t")])
+            usage = dict.fromkeys(
+                ["digital_signature", "content_commitment", "key_encipherment", "data_encipherment", "key_agreement",
+                 "key_cert_sign", "crl_sign", "encipher_only", "decipher_only"], False) | key_usage
+            now = datetime.datetime.now(datetime.timezone.utc)
+            return (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+                    .serial_number(1).not_valid_before(now).not_valid_after(now + datetime.timedelta(days=1))
+                    .add_extension(x509.BasicConstraints(ca=is_ca, path_length=None), True)
+                    .add_extension(x509.KeyUsage(**usage), True).sign(key, hashes.SHA256()))
+
+        self.assertTrue(pkcs11_helper.is_listable(certificate(False, content_commitment=True), True, False))
+        self.assertTrue(pkcs11_helper.is_listable(certificate(False, digital_signature=True), False, True))
+        self.assertFalse(pkcs11_helper.is_listable(certificate(True, digital_signature=True, key_cert_sign=True), True, True))
+        self.assertFalse(pkcs11_helper.is_listable(certificate(False, key_encipherment=True), True, True))
+        self.assertFalse(pkcs11_helper.is_listable(certificate(False, digital_signature=True), False, False))
+
+    def test_empty_pin_uses_the_protected_authentication_path_only_where_the_token_has_one(self):
+        import pkcs11
+        from pkcs11 import TokenFlag
+
+        class Token:
+            def __init__(self, flags):
+                self.flags = flags
+
+        with_pin_pad = Token(TokenFlag.PROTECTED_AUTHENTICATION_PATH)
+        self.assertIs(pkcs11_helper.login_credential(with_pin_pad, ""), pkcs11.PROTECTED_AUTH)
+        self.assertEqual(pkcs11_helper.login_credential(with_pin_pad, "1234"), "1234")
+        self.assertEqual(pkcs11_helper.login_credential(Token(TokenFlag.LOGIN_REQUIRED), ""), "")
+
     def test_unloadable_module_is_skipped(self):
         with tempfile.NamedTemporaryFile(suffix=".so") as not_a_library:
             not_a_library.write(b"not a library")
@@ -124,6 +157,7 @@ class TestHelperWithoutToken(unittest.TestCase):
             result = run_helper("list", env={"ZFO_TEST_PKCS11_MODULE": not_a_library.name})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout), [])
+        self.assertIn(not_a_library.name, result.stderr.decode())
 
     def test_missing_test_module_leaves_no_module_to_load(self):
         with mock.patch.dict(os.environ, {"ZFO_TEST_PKCS11_MODULE": "/nonexistent"}):

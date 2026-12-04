@@ -36,7 +36,6 @@ CONF
 export SOFTHSM2_CONF="$DIR/softhsm2.conf"
 softhsm2-util --init-token --free --label "Blanketa TEST" --pin "$USER_PIN" --so-pin "$SO_PIN" >/dev/null
 
-# The keys are created readable without login (CKA_PRIVATE false), as on cards that list their keys before the PIN.
 "${PYTHON:-python3}" -I - "$module" "$USER_PIN" "$PKI" <<'PY'
 import sys
 from asn1crypto import keys
@@ -83,7 +82,7 @@ with pkcs11.lib(module).get_token(token_label="Blanketa TEST").open(rw=True, use
         certificate = x509.load_pem_x509_certificate(open(f"{pki}/{certificate_file}", "rb").read())
         session.create_object({
             Attribute.CLASS: ObjectClass.PRIVATE_KEY, Attribute.ID: ckaid, Attribute.LABEL: label,
-            Attribute.PRIVATE: False, Attribute.SIGN: True, Attribute.TOKEN: True,
+            Attribute.PRIVATE: True, Attribute.SIGN: True, Attribute.TOKEN: True,
             **private_key_attributes(key),
         })
         session.create_object({
