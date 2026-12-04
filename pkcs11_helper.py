@@ -67,7 +67,10 @@ def module_paths():
 
 def split_pin_and_data(raw):
     pin, _, data = raw.partition(b"\n")
-    return pin.decode("utf-8"), data
+    try:
+        return pin.decode("utf-8"), data
+    except UnicodeDecodeError:
+        raise KnownFailure(MESSAGE_BAD_ARGUMENTS) from None
 
 
 def binary_stream(stream, file_descriptor, mode):
@@ -121,34 +124,45 @@ def has_visible_key(session, key_id):
     return False
 
 
-def listed_certificates(module, token):
+def listed_entry(module, token, session, certificate_object, is_login_required):
     import pkcs11
+    from pkcs11 import Attribute, TokenFlag
+
+    key_id = certificate_object[Attribute.ID]
+    der = certificate_object[Attribute.VALUE]
+    certificate = x509.load_der_x509_certificate(der)
+    key_type = key_type_of(certificate)
+    if key_type is None or not is_listable(certificate, has_visible_key(session, key_id), is_login_required):
+        return None
+    return {
+        "module": module,
+        "token": token.label.strip(),
+        "serial": token_serial(token),
+        "hardware": bool(token.slot.flags & pkcs11.SlotFlag.HW_SLOT),
+        "protected_auth": bool(token.flags & TokenFlag.PROTECTED_AUTHENTICATION_PATH),
+        "cka_id": key_id.hex(),
+        "certificate": base64.b64encode(der).decode("ascii"),
+        "key_type": key_type,
+    }
+
+
+def listed_certificates(module, token, stderr):
     from pkcs11 import Attribute, CertificateType, ObjectClass, TokenFlag
 
     entries = []
-    slot_flags = token.slot.flags
     is_login_required = bool(token.flags & TokenFlag.LOGIN_REQUIRED)
     with token.open() as session:
         certificate_objects = list(session.get_objects(
             {Attribute.CLASS: ObjectClass.CERTIFICATE, Attribute.CERTIFICATE_TYPE: CertificateType.X_509}
         ))
         for certificate_object in certificate_objects:
-            key_id = certificate_object[Attribute.ID]
-            der = certificate_object[Attribute.VALUE]
-            certificate = x509.load_der_x509_certificate(der)
-            key_type = key_type_of(certificate)
-            if key_type is None or not is_listable(certificate, has_visible_key(session, key_id), is_login_required):
+            try:
+                entry = listed_entry(module, token, session, certificate_object, is_login_required)
+            except Exception as failure:
+                note_skipped(module, failure, stderr)
                 continue
-            entries.append({
-                "module": module,
-                "token": token.label.strip(),
-                "serial": token_serial(token),
-                "hardware": bool(slot_flags & pkcs11.SlotFlag.HW_SLOT),
-                "protected_auth": bool(token.flags & TokenFlag.PROTECTED_AUTHENTICATION_PATH),
-                "cka_id": key_id.hex(),
-                "certificate": base64.b64encode(der).decode("ascii"),
-                "key_type": key_type,
-            })
+            if entry:
+                entries.append(entry)
     return entries
 
 
@@ -164,7 +178,7 @@ def list_entries(stderr):
         try:
             for slot in pkcs11.lib(module).get_slots(token_present=True):
                 try:
-                    entries.extend(listed_certificates(module, slot.get_token()))
+                    entries.extend(listed_certificates(module, slot.get_token(), stderr))
                 except Exception as failure:
                     note_skipped(module, failure, stderr)
         except Exception as failure:
@@ -180,7 +194,7 @@ def find_token(module, serial):
             token = slot.get_token()
             if token_serial(token) == serial:
                 return token
-    except pkcs11.PKCS11Error:
+    except Exception:
         pass
     raise KnownFailure(MESSAGE_TOKEN_GONE)
 
@@ -237,8 +251,12 @@ def run_sign(arguments, stdin, stdout):
     if len(arguments) != 4 or arguments[3] not in MECHANISM_HASHES:
         raise KnownFailure(MESSAGE_BAD_ARGUMENTS)
     module, serial, key_id_hex, mechanism = arguments
+    try:
+        key_id = bytes.fromhex(key_id_hex)
+    except ValueError:
+        raise KnownFailure(MESSAGE_BAD_ARGUMENTS) from None
     pin, data = split_pin_and_data(stdin.read())
-    signature = sign_with_token(module, serial, bytes.fromhex(key_id_hex), mechanism, pin, data)
+    signature = sign_with_token(module, serial, key_id, mechanism, pin, data)
     stdout.write(base64.b64encode(signature))
     return 0
 

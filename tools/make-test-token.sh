@@ -26,7 +26,7 @@ openssl req -new -key "$PKI/user-ec.key" -out "$PKI/user-ec.csr" \
 openssl x509 -req -in "$PKI/user-ec.csr" -CA "$PKI/ca.crt" -CAkey "$PKI/ca.key" -CAcreateserial \
   -out "$PKI/user-ec.crt" -days 365 -extfile "$PKI/ca.cnf" -extensions v3_user
 
-rm -rf "$DIR"
+rm -rf "$DIR/tokens" "$DIR/softhsm2.conf" "$DIR/module"
 mkdir -p "$DIR/tokens"
 cat > "$DIR/softhsm2.conf" <<CONF
 directories.tokendir = $DIR/tokens

@@ -1,5 +1,6 @@
 import base64
 import datetime
+import io
 import json
 import os
 import subprocess
@@ -9,7 +10,7 @@ import unittest
 from unittest import mock
 
 from cryptography import x509
-from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.padding import PKCS1v15
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
@@ -47,6 +48,19 @@ def sign(entry, mechanism, data, pin=TEST_PIN):
 
 def certificate_of(entry):
     return x509.load_der_x509_certificate(base64.b64decode(entry["certificate"]))
+
+
+def certificate(is_ca, **key_usage):
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "t")])
+    usage = dict.fromkeys(
+        ["digital_signature", "content_commitment", "key_encipherment", "data_encipherment", "key_agreement",
+         "key_cert_sign", "crl_sign", "encipher_only", "decipher_only"], False) | key_usage
+    now = datetime.datetime.now(datetime.timezone.utc)
+    return (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+            .serial_number(1).not_valid_before(now).not_valid_after(now + datetime.timedelta(days=1))
+            .add_extension(x509.BasicConstraints(ca=is_ca, path_length=None), True)
+            .add_extension(x509.KeyUsage(**usage), True).sign(key, hashes.SHA256()))
 
 
 @needs_test_token
@@ -99,6 +113,28 @@ class TestTokenSigning(unittest.TestCase):
         self.assertEqual(result.stderr.decode().strip(), "Karta nebo token nejsou připojené.")
 
 
+class TestUnexpectedInput(unittest.TestCase):
+    def test_non_hex_key_id_fails_with_czech_message(self):
+        result = run_helper("sign", "/nonexistent", "serial", "zz", "rsa-sha256", stdin=b"1234\ndata")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stderr.decode().strip(), "Neplatné argumenty pomocníka pro karty.")
+
+    def test_pin_that_is_not_utf8_never_reaches_the_output(self):
+        result = run_helper("sign", "/nonexistent", "serial", "01", "rsa-sha256", stdin=b"\xc3\x28\xfe\nrest")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stderr.decode().strip(), "Neplatné argumenty pomocníka pro karty.")
+        for secret in (b"\xc3\x28", b"\xfe", b"c3"):
+            self.assertNotIn(secret, result.stdout + result.stderr)
+
+    def test_unloadable_module_in_sign_reports_the_token_as_gone(self):
+        with tempfile.NamedTemporaryFile(suffix=".so") as not_a_library:
+            not_a_library.write(b"not a library")
+            not_a_library.flush()
+            result = run_helper("sign", not_a_library.name, "serial", "01", "rsa-sha256", stdin=b"1234\ndata")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stderr.decode().strip(), "Karta nebo token nejsou připojené.")
+
+
 class TestHelperWithoutToken(unittest.TestCase):
     def test_pin_framing_keeps_utf8_and_binary_data(self):
         self.assertEqual(pkcs11_helper.split_pin_and_data("píň\n".encode() + b"\n\x00\xff"), ("píň", b"\n\x00\xff"))
@@ -119,23 +155,49 @@ class TestHelperWithoutToken(unittest.TestCase):
         self.assertEqual(pkcs11_helper.final_try_or_wrong_pin_message(Token(TokenFlag.USER_PIN_COUNT_LOW)), "Nesprávný PIN.")
 
     def test_ca_and_non_signing_certificates_are_not_listed(self):
-        def certificate(is_ca, **key_usage):
-            key = ec.generate_private_key(ec.SECP256R1())
-            name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "t")])
-            usage = dict.fromkeys(
-                ["digital_signature", "content_commitment", "key_encipherment", "data_encipherment", "key_agreement",
-                 "key_cert_sign", "crl_sign", "encipher_only", "decipher_only"], False) | key_usage
-            now = datetime.datetime.now(datetime.timezone.utc)
-            return (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
-                    .serial_number(1).not_valid_before(now).not_valid_after(now + datetime.timedelta(days=1))
-                    .add_extension(x509.BasicConstraints(ca=is_ca, path_length=None), True)
-                    .add_extension(x509.KeyUsage(**usage), True).sign(key, hashes.SHA256()))
-
         self.assertTrue(pkcs11_helper.is_listable(certificate(False, content_commitment=True), True, False))
         self.assertTrue(pkcs11_helper.is_listable(certificate(False, digital_signature=True), False, True))
         self.assertFalse(pkcs11_helper.is_listable(certificate(True, digital_signature=True, key_cert_sign=True), True, True))
         self.assertFalse(pkcs11_helper.is_listable(certificate(False, key_encipherment=True), True, True))
         self.assertFalse(pkcs11_helper.is_listable(certificate(False, digital_signature=True), False, False))
+
+    def test_one_broken_certificate_does_not_hide_the_others(self):
+        from pkcs11 import Attribute, SlotFlag, TokenFlag
+
+        class Session:
+            def __init__(self, certificate_objects):
+                self.certificate_objects = certificate_objects
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exception):
+                return False
+
+            def get_objects(self, attributes):
+                return self.certificate_objects if attributes.get(Attribute.CLASS).name == "CERTIFICATE" else []
+
+        class Token:
+            label = "Fake"
+            serial = b"1"
+            flags = TokenFlag.LOGIN_REQUIRED
+
+            class slot:
+                flags = SlotFlag(0)
+
+            def open(self):
+                return Session(objects)
+
+        good_der = certificate(False, digital_signature=True).public_bytes(serialization.Encoding.DER)
+        objects = [
+            {Attribute.ID: b"\x01", Attribute.VALUE: b"not a certificate"},
+            {Attribute.VALUE: good_der},
+            {Attribute.ID: b"\x02", Attribute.VALUE: good_der},
+        ]
+        stderr = io.BytesIO()
+        entries = pkcs11_helper.listed_certificates("module", Token(), stderr)
+        self.assertEqual([entry["cka_id"] for entry in entries], ["02"])
+        self.assertEqual(len(stderr.getvalue().splitlines()), 2)
 
     def test_empty_pin_uses_the_protected_authentication_path_only_where_the_token_has_one(self):
         import pkcs11
