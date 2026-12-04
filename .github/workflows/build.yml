@@ -72,6 +72,11 @@ jobs:
           .venv/bin/pip install -q --require-hashes --only-binary :all: -r requirements-mac-package.txt
       - name: Build app
         run: ./build.sh
+      - name: Card helper in the built app
+        run: |
+          app=build/Blanketa.app/Contents/Resources/zfo-server/zfo-server
+          "$app" --pkcs11 list > helper-out.json
+          python3 -c 'import json, sys; assert isinstance(json.load(open("helper-out.json")), list)'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: blanketa-macos, path: "dist/Blanketa-*-macos.*"}
 
@@ -125,6 +130,15 @@ jobs:
           Start-Sleep 45
           Save-Screenshot 'windows-screenshot.png'
           Get-Process Blanketa -ErrorAction SilentlyContinue | Stop-Process -Force
+      - name: Card helper in the built app
+        shell: pwsh
+        run: |
+          $helper = Start-Process dist\Blanketa\Blanketa.exe -PassThru -Wait -ArgumentList '--serve', '--pkcs11', 'list' `
+            -RedirectStandardOutput dist\helper-out.json -RedirectStandardError dist\helper-err.txt
+          Get-Content dist\helper-err.txt -ErrorAction SilentlyContinue
+          if ($helper.ExitCode -ne 0) { throw "helper exited with $($helper.ExitCode)" }
+          if ((Get-Content dist\helper-out.json -Raw) -notmatch '^\s*\[') { throw 'helper did not print a JSON array' }
+          python -c "import json; assert isinstance(json.load(open(r'dist\helper-out.json')), list)"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: blanketa-windows
@@ -163,6 +177,10 @@ jobs:
         # The default xz level is several times slower, for a smaller file that only a released .deb is worth.
         env: {DEB_COMPRESSION_LEVEL: "${{ github.ref_type != 'tag' && '1' || '' }}"}
         run: python tools/build_desktop.py
+      - name: Card helper in the built app
+        run: |
+          dist/Blanketa/Blanketa --serve --pkcs11 list > helper-out.json
+          python -c 'import json; assert isinstance(json.load(open("helper-out.json")), list)'
       - name: Install and start the .deb on the other supported systems
         run: |
           for image in \

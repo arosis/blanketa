@@ -6,6 +6,7 @@ Used by CI on every platform:
 SOURCE is an identity source (system, test, file); the first identity of that source is used. Exits non-zero
 when signing or verification fails.
 """
+import hashlib
 import io
 import os
 import sys
@@ -16,6 +17,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 os.environ["ZFO_OFFLINE"] = "1"  # tests never download trusted lists
 
+from cryptography import x509  # noqa: E402
+from cryptography.hazmat.primitives import serialization  # noqa: E402
 from lxml import etree  # noqa: E402
 from pypdf import PdfWriter  # noqa: E402
 
@@ -25,6 +28,40 @@ import pdf_sign  # noqa: E402
 import time_stamps  # noqa: E402
 import zfo_sign  # noqa: E402
 import zfo_verify  # noqa: E402
+
+TOKEN_DIRECTORY = ROOT / "pki" / "softhsm"
+TOKEN_PIN = "1234"
+
+
+def token_identity_id(certificate_file):
+    der = x509.load_pem_x509_certificate((ROOT / "pki" / certificate_file).read_bytes()).public_bytes(serialization.Encoding.DER)
+    return f"pkcs11:{hashlib.sha1(der).hexdigest()}"
+
+
+def token_round_trip():
+    module_file = TOKEN_DIRECTORY / "module"
+    if not module_file.exists():
+        print("token: skipped, no test token (tools/make-test-token.sh)")
+        return
+    os.environ["SOFTHSM2_CONF"] = str(TOKEN_DIRECTORY / "softhsm2.conf")
+    os.environ["ZFO_TEST_PKCS11_MODULE"] = module_file.read_text().strip()
+    listed = {identity["id"]: identity for identity in certstore.token_identities()}
+    print("token identities:", [(i["id"], i["key_type"]) for i in listed.values()])
+    form = (ROOT / "samples-pdf/zadost.pdf").read_bytes()
+    for certificate_file, key_type in (("user.crt", "rsa"), ("user-ec.crt", "ec")):
+        identity_id = token_identity_id(certificate_file)
+        assert listed[identity_id]["key_type"] == key_type, f"token key {certificate_file} is not offered as {key_type}"
+        key, cert = certstore.load_identity(identity_id, TOKEN_PIN)
+        sigs = pdf_sign.describe_signatures(pdf_sign.sign_pdf(form, key, cert))
+        print(f"token pdf ({key_type}):", [(s["subject"], s["intact"], s["covers_whole"]) for s in sigs])
+        assert sigs and sigs[-1]["intact"] and sigs[-1]["covers_whole"], f"PDF signed with the {key_type} token key does not verify"
+        if key_type == "ec":
+            continue
+        fo = zipfile.ZipFile(ROOT / "samples/cuzk/form.zfo").read("form.fo")
+        root = etree.parse(io.BytesIO(zfo_sign.sign_form(fo, key, cert, "sha256")), etree.XMLParser(huge_tree=True)).getroot()
+        layers = zfo_verify.describe_signature_layers(root)
+        print("token zfo (rsa):", [(l["subject"], l["intact"]) for l in layers])
+        assert layers[0]["intact"], "ZFO signed with the RSA token key does not verify"
 
 
 def main(source, password=None):
@@ -80,6 +117,7 @@ def main(source, password=None):
         "a changed ASiC file is not detected"
 
     print("trust:", certstore.trust_verdicts([der for der in [l["der"] for l in layers[:1]]]))
+    token_round_trip()
     print("selftest ok")
 
 
