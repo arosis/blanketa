@@ -11,7 +11,9 @@ chyby soukromě podle [SECURITY.md](SECURITY.md).
    - **Code quality** – `ruff`, syntaxe JavaScriptu a XSLT, kontrola workflow (`actionlint`);
    - **Tests** – testy a podpisový selftest na macOS, Windows a Linuxu;
    - **Code scanning (CodeQL)** – bez nových bezpečnostních nálezů.
-4. Změnu musí schválit vlastník kódu (`.github/CODEOWNERS`). Po schválení se pull request sloučí metodou squash.
+4. Nová funkce nebo oprava chyby přichází s automatickým testem v `tests/`, který by bez změny selhal. Bez testu jen
+   tam, kde ho nejde napsat (např. vzhled okna); pull request pak řekne, jak byla změna ověřena.
+5. Změnu musí schválit vlastník kódu (`.github/CODEOWNERS`). Po schválení se pull request sloučí metodou squash.
 
 Sestavení balíčků a spuštění hotové aplikace (**Build and release**) není povinná kontrola pull requestu. Běží po každém
 sloučení do `main`, v pull requestech, které mění balení, okna aplikace nebo závislosti, a vždy před vydáním. Když

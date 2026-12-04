@@ -20,6 +20,13 @@ Podepisuje se certifikátem:
 
 Formuláře podepsané Blanketou otevře i Software602 Form Filler a podpis uzná.
 
+## In English
+
+Blanketa fills in and signs Czech government forms in the 602XML format (`.zfo`, `.fo`) and PDF forms on macOS, Windows
+and Linux, and verifies their signatures. The user interface and most documentation are in Czech, because the forms are.
+Bug reports and pull requests in English are welcome in [GitHub Issues](https://github.com/arosis/blanketa/issues);
+security issues go privately through [SECURITY.md](SECURITY.md). Code, comments and commit messages are in English.
+
 ## Podpora
 
 Blanketa je zdarma a zdarma zůstane. Pokud vám ušetřila čas, můžete na její další vývoj přispět libovolnou částkou
