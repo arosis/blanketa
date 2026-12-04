@@ -108,6 +108,7 @@ PKCS11_SIGN_TIMEOUT = 30
 PKCS11_PROTECTED_SIGN_TIMEOUT = 120
 MESSAGE_CARD_UNRESPONSIVE = "Karta neodpověděla. Zkuste ji vytáhnout a znovu vložit."
 MESSAGE_NO_CARD = "Karta nebo token nejsou připojené."
+MESSAGE_PIN_REQUIRED = "Zadejte PIN."
 MESSAGE_EC_UNUSABLE = "Tento certifikát zatím nejde použít k\u00a0podpisu."
 PKCS11_MECHANISMS = {("rsa", "sha1"): "rsa-sha1", ("rsa", "sha256"): "rsa-sha256", ("ec", "sha256"): "ecdsa-sha256"}
 HELPER_KNOWN_FAILURE = 2
@@ -184,6 +185,8 @@ def _load_token_identity(sha1, pin):
     for entry in _helper_entries():
         cert = x509.load_der_x509_certificate(base64.b64decode(entry["certificate"]))
         if _thumbprint(cert.public_bytes(serialization.Encoding.DER)) == sha1:
+            if not pin and not entry["protected_auth"]:
+                raise ValueError(MESSAGE_PIN_REQUIRED)
             key = Pkcs11Key(entry["module"], entry["serial"], entry["cka_id"], entry["key_type"],
                             entry["protected_auth"], pin or "")
             return key, cert

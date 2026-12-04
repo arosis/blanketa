@@ -76,7 +76,7 @@ class InTheLocalServer(unittest.TestCase):
     def test_only_the_page_and_its_scripts_are_served(self):
         for path in ("/", "/bridge.js", "/settings.js"):
             self.assertEqual(self.request("GET", path)[0], 200, path)
-        for path in ("/identities", f"/pdf?s={self.pdf_session}", "/codelists-progress?t=x", "/static/editor.js",
+        for path in ("/identities", "/token-identities", f"/pdf?s={self.pdf_session}", "/codelists-progress?t=x", "/static/editor.js",
                      "/pdfjs/build/pdf.min.mjs", "/shell.js", "/container-file", "/attachment"):
             self.assertEqual(self.request("GET", path)[0], 404, path)
 
@@ -412,6 +412,7 @@ const queryOne = () => node, signDialog = node, closeMenus = () => {}, signature
 const localStorage = {setItem() {}}, signMode = () => 'field', setStatus = text => log.push(text);
 const timeStamp = {refresh: async () => log.push('refresh'), store: async () => { throw new Error('nejde'); }};
 let certSelect = {value: '', focus() {}};
+const certificates = {missingPasswordMessage: () => null};
 """ + showSignDialog + actions + """
 (async () => {
   await actions.sign();

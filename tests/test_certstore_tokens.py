@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import os
 import subprocess
@@ -99,6 +100,25 @@ class TokenHelperWithoutTokenTest(unittest.TestCase):
             with self.assertRaises(LookupError) as raised:
                 certstore.load_identity(f"pkcs11:{'a' * 40}", TEST_PIN)
         self.assertEqual(NO_TOKEN_MESSAGE, str(raised.exception))
+
+    def entry_of_user_certificate(self, protected_auth):
+        der = x509.load_pem_x509_certificate((ROOT / "pki" / "user.crt").read_bytes()).public_bytes(serialization.Encoding.DER)
+        return {"certificate": base64.b64encode(der).decode(), "module": "module", "serial": "serial", "cka_id": "01",
+                "key_type": "rsa", "protected_auth": protected_auth, "hardware": True}
+
+    def test_empty_pin_is_refused_before_it_reaches_the_token(self):
+        entry = self.entry_of_user_certificate(protected_auth=False)
+        with mock.patch.object(certstore, "_helper_entries", return_value=[entry]):
+            for pin in (None, ""):
+                with self.assertRaises(ValueError) as raised:
+                    certstore.load_identity(f"pkcs11:{thumbprint('user.crt')}", pin)
+                self.assertEqual("Zadejte PIN.", str(raised.exception))
+
+    def test_empty_pin_is_allowed_for_a_pin_pad(self):
+        entry = self.entry_of_user_certificate(protected_auth=True)
+        with mock.patch.object(certstore, "_helper_entries", return_value=[entry]):
+            key, _certificate = certstore.load_identity(f"pkcs11:{thumbprint('user.crt')}", None)
+        self.assertTrue(key.protected_auth)
 
     def test_pin_is_not_on_the_command_line(self):
         key = certstore.Pkcs11Key("module", "serial", "01", "rsa", False, TEST_PIN)

@@ -23,34 +23,78 @@ if (!window.zfoIsMac) {
 }
 
 // Built detached, so form scripts never see it as a field.
-window.zfoCertificates = sessionToken => {
+window.zfoCertificates = (sessionToken, {rsaOnly = false} = {}) => {
   const element = document.createElement('div');
   element.className = 'zfo-cert-choice';
   element.innerHTML = `<select class="zfo-cert" title="Certifikát pro podpis"></select>
-    <label data-cert-password hidden>Heslo k souboru s certifikátem
+    <label data-cert-password hidden><span data-cert-password-label></span>
       <input type="password" class="zfo-cert" autocomplete="off"></label>
-    <button type="button" class="zfo-link" data-cert-add>Přidat certifikát ze souboru (.pfx, .p12)…</button>`;
+    <button type="button" class="zfo-link" data-cert-add>Přidat certifikát ze souboru (.pfx, .p12)…</button>
+    <p class="zfo-cert-status" data-cert-status hidden></p>
+    <button type="button" class="zfo-link" data-cert-retry hidden>Zkusit znovu</button>`;
   const select = element.querySelector('select');
   const passwordRow = element.querySelector('[data-cert-password]');
+  const passwordLabel = element.querySelector('[data-cert-password-label]');
   const password = passwordRow.querySelector('input');
-  let identities = [];
-  const updatePasswordRow = () => { passwordRow.hidden = !identities.find(identity => identity.id === select.value)?.needs_password; };
+  const tokenStatus = element.querySelector('[data-cert-status]');
+  const tokenRetry = element.querySelector('[data-cert-retry]');
+  const FILE_PASSWORD_LABEL = 'Heslo k souboru s certifikátem';
+  const TOKEN_LISTING_FAILED = 'Certifikáty z karet se nepodařilo načíst.';
+  let systemIdentities = [];
+  let tokenIdentities = [];
+  const listedIdentities = () => {
+    const replaced = new Set(tokenIdentities.map(identity => identity.replaces));
+    return [...systemIdentities.filter(identity => !replaced.has(identity.id)), ...tokenIdentities];
+  };
+  const selectedIdentity = () => listedIdentities().find(identity => identity.id === select.value);
+  const passwordLabelOf = identity => (identity.source !== 'pkcs11' ? FILE_PASSWORD_LABEL : identity.token ? 'PIN' : 'Heslo');
+  const updatePasswordRow = () => {
+    const identity = selectedIdentity();
+    passwordRow.hidden = !identity?.needs_password;
+    if (identity) passwordLabel.textContent = passwordLabelOf(identity);
+  };
+  const optionText = identity => (identity.token ? '🔑 ' : '') + identity.subject + (identity.source === 'test' ? ' (TEST)' : '')
+    + (identity.source === 'file' ? ' (soubor)' : '') + (identity.software ? ' (softwarové úložiště)' : '')
+    + (identity.not_after ? ' – do ' + identity.not_after : '');
+  const refusalOf = identity => identity.unusable || (rsaOnly && identity.key_type === 'ec' ? 'Podpis ZFO vyžaduje klíč RSA.' : '');
   const renderOptions = wanted => {
+    const identities = listedIdentities();
     select.innerHTML = identities.length ? '<option value="">Vyber certifikát pro podpis…</option>'
                                    : '<option value="">Žádný podpisový certifikát – přidejte ho ze souboru</option>';
     for (const identity of identities) {
       const option = document.createElement('option');
       option.value = identity.id;
-      option.textContent = (identity.token ? '🔑 ' : '') + identity.subject + (identity.source === 'test' ? ' (TEST)' : '')
-        + (identity.source === 'file' ? ' (soubor)' : '') + (identity.not_after ? ' – do ' + identity.not_after : '');
+      option.textContent = optionText(identity);
+      const refusal = refusalOf(identity);
+      if (refusal) { option.disabled = true; option.title = refusal; }
       select.append(option);
     }
     try { wanted ??= localStorage.getItem('zfo-cert'); } catch {}
-    if (identities.some(identity => identity.id === wanted)) select.value = wanted;
+    if (identities.some(identity => identity.id === wanted && !refusalOf(identity))) select.value = wanted;
     updatePasswordRow();
   };
+  const showTokenStatus = (text, canRetry = false) => {
+    tokenStatus.textContent = text;
+    tokenStatus.hidden = !text;
+    tokenRetry.hidden = !canRetry;
+  };
+  const loadTokenIdentities = async () => {
+    showTokenStatus('Hledám certifikáty na kartách…');
+    try {
+      const response = await fetch('/token-identities');
+      if (!response.ok) { showTokenStatus((await response.text()) || TOKEN_LISTING_FAILED, true); return; }
+      const keptSelection = select.value;
+      tokenIdentities = await response.json();
+      const replacement = tokenIdentities.find(identity => identity.replaces === keptSelection);
+      renderOptions(replacement ? replacement.id : keptSelection || undefined);
+      showTokenStatus('');
+    } catch {
+      showTokenStatus(TOKEN_LISTING_FAILED, true);
+    }
+  };
   select.addEventListener('change', updatePasswordRow);
-  fetch('/identities').then(response => response.json()).then(found => { identities = found; renderOptions(); });
+  tokenRetry.addEventListener('click', loadTokenIdentities);
+  fetch('/identities').then(response => response.json()).then(found => { systemIdentities = found; renderOptions(); loadTokenIdentities(); });
   element.querySelector('[data-cert-add]').addEventListener('click', () => {
     const input = document.createElement('input');
     input.type = 'file';
@@ -64,15 +108,20 @@ window.zfoCertificates = sessionToken => {
       for (const byte of new Uint8Array(await file.arrayBuffer())) binary += String.fromCharCode(byte);
       const response = await fetch('/add-certificate?s=' + sessionToken, {method: 'POST', body: JSON.stringify({data: btoa(binary), password: secret})});
       if (!response.ok) { alert(await response.text()); return; }
-      const knownIds = new Set(identities.map(identity => identity.id));
-      identities = await response.json();
-      renderOptions(identities.find(identity => !knownIds.has(identity.id))?.id);
+      const knownIds = new Set(systemIdentities.map(identity => identity.id));
+      systemIdentities = await response.json();
+      renderOptions(systemIdentities.find(identity => !knownIds.has(identity.id))?.id);
     });
     input.click();
   });
   return {
     element, select,
     password: () => (passwordRow.hidden ? null : password.value),
+    missingPasswordMessage: () => {
+      const identity = selectedIdentity();
+      if (identity?.source !== 'pkcs11' || !identity.needs_password || password.value) return null;
+      return identity.token ? 'Zadej PIN.' : 'Zadej heslo.';
+    },
     remember: () => { try { localStorage.setItem('zfo-cert', select.value); } catch {} },
   };
 };

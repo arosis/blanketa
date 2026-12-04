@@ -604,3 +604,178 @@ class ButtonFramesOnThePage(unittest.TestCase):
 
     def test_no_border_a_border_without_width_or_a_single_line_is_no_frame(self):
         self.assertEqual(self.frames()[1:], [False, False, False])
+
+
+@needs_node
+class SigningDialogCertificates(unittest.TestCase):
+    """Runs zfoCertificates of ui/bridge.js on a small stand-in for the document and for the local server."""
+    SCRIPT = """
+    const makeElement = () => {
+      const element = {style: {}, children: [], listeners: {}, hidden: false, textContent: '', value: '', disabled: false, title: '',
+        append(...items) { this.children.push(...items); },
+        addEventListener(type, listener) { (this.listeners[type] ||= []).push(listener); },
+        fire(type) { for (const listener of this.listeners[type] || []) listener({}); }};
+      return element;
+    };
+    const SYSTEM = {id: 'system:' + 'b'.repeat(40), subject: 'Karel', source: 'system', token: false, needs_password: false,
+                    not_after: '01. 01. 2030', key_type: 'rsa'};
+    const token = (id, extra = {}) => ({id: 'pkcs11:' + id.repeat(40), subject: 'Jan ' + id, source: 'pkcs11', token: true,
+                                        software: false, needs_password: true, not_after: '01. 01. 2030', key_type: 'rsa', ...extra});
+    const answer = (body, status = 200) => ({ok: status === 200, status, json: async () => body,
+                                            text: async () => (typeof body === 'string' ? body : JSON.stringify(body))});
+    const requests = [];
+    const serve = routes => { window.fetch = async url => { requests.push(url); return routes[url](); }; };
+    const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setTimeout(resolve, 0)); };
+    const build = (...args) => {
+      const root = makeElement();
+      const parts = {select: makeElement(), '[data-cert-password]': makeElement(), '[data-cert-password-label]': makeElement(),
+                     input: makeElement(), '[data-cert-add]': makeElement(), '[data-cert-status]': makeElement(),
+                     '[data-cert-retry]': makeElement()};
+      parts['[data-cert-password]'].querySelector = selector => parts[selector];
+      root.querySelector = selector => parts[selector];
+      Object.defineProperty(root, 'innerHTML', {set() {}});
+      Object.defineProperty(parts.select, 'innerHTML', {set(html) {
+        this.children = [{value: '', textContent: html.replace(/<[^>]*>/g, ''), isPlaceholder: true}]; this.value = ''; }});
+      document.createElement = tag => (tag === 'div' ? root : makeElement());
+      const certificates = window.zfoCertificates('session', ...args);
+      return {certificates, parts, root};
+    };
+    const optionsOf = parts => parts.select.children.filter(option => !option.isPlaceholder);
+    const describe = option => ({text: option.textContent, disabled: option.disabled, title: option.title});
+    const choose = (parts, id) => { parts.select.value = id; parts.select.fire('change'); };
+    %s
+    """
+
+    def run_dialog(self, body):
+        return json.loads(run_ui_scripts(["bridge.js"], self.SCRIPT % ("(async () => {" + body + "})();")))
+
+    def test_token_certificates_are_appended_after_the_dialog_opens(self):
+        seen = self.run_dialog("""
+            let release;
+            serve({'/identities': async () => answer([SYSTEM]), '/token-identities': () => new Promise(resolve => { release = resolve; })});
+            const {parts} = build();
+            await flush();
+            const waiting = {status: parts['[data-cert-status]'].textContent, hidden: parts['[data-cert-status]'].hidden,
+                             options: optionsOf(parts).map(option => option.textContent)};
+            release(answer([token('a')]));
+            await flush();
+            console.log(JSON.stringify({waiting, options: optionsOf(parts).map(option => option.textContent),
+                                        done: parts['[data-cert-status]'].hidden}));
+        """)
+        self.assertEqual(seen["waiting"]["status"], "Hledám certifikáty na kartách…")
+        self.assertFalse(seen["waiting"]["hidden"])
+        self.assertEqual(len(seen["waiting"]["options"]), 1)
+        self.assertEqual(len(seen["options"]), 2)
+        self.assertTrue(seen["options"][1].startswith("🔑 Jan a"))
+        self.assertTrue(seen["done"])
+
+    def test_failed_token_listing_offers_retry(self):
+        seen = self.run_dialog("""
+            let failing = true;
+            serve({'/identities': async () => answer([]),
+                   '/token-identities': async () => (failing ? answer('Karta neodpověděla. Zkuste ji vytáhnout a znovu vložit.', 400)
+                                                             : answer([token('a')]))});
+            const {parts} = build();
+            await flush();
+            const failed = {status: parts['[data-cert-status]'].textContent, retryHidden: parts['[data-cert-retry]'].hidden};
+            failing = false;
+            parts['[data-cert-retry]'].fire('click');
+            await flush();
+            console.log(JSON.stringify({failed, requests: requests.filter(url => url === '/token-identities').length,
+                                        options: optionsOf(parts).length, retryHidden: parts['[data-cert-retry]'].hidden}));
+        """)
+        self.assertEqual(seen["failed"]["status"], "Karta neodpověděla. Zkuste ji vytáhnout a znovu vložit.")
+        self.assertFalse(seen["failed"]["retryHidden"])
+        self.assertEqual(seen["requests"], 2)
+        self.assertEqual(seen["options"], 1)
+        self.assertTrue(seen["retryHidden"])
+
+    def test_unexplained_failure_of_the_token_listing_uses_the_general_text(self):
+        seen = self.run_dialog("""
+            serve({'/identities': async () => answer([]), '/token-identities': async () => { throw new Error('offline'); }});
+            const {parts} = build();
+            await flush();
+            console.log(JSON.stringify(parts['[data-cert-status]'].textContent));
+        """)
+        self.assertEqual(seen, "Certifikáty z karet se nepodařilo načíst.")
+
+    def test_ec_certificates_are_disabled_for_zfo(self):
+        seen = self.run_dialog("""
+            serve({'/identities': async () => answer([]), '/token-identities': async () => answer([token('a'), token('c', {key_type: 'ec'})])});
+            const zfo = build({rsaOnly: true});
+            await flush();
+            const pdf = build();
+            await flush();
+            console.log(JSON.stringify({zfo: optionsOf(zfo.parts).map(describe), pdf: optionsOf(pdf.parts).map(describe)}));
+        """)
+        self.assertEqual(seen["zfo"][0]["disabled"], False)
+        self.assertEqual(seen["zfo"][1]["disabled"], True)
+        self.assertEqual(seen["zfo"][1]["title"], "Podpis ZFO vyžaduje klíč RSA.")
+        self.assertEqual([option["disabled"] for option in seen["pdf"]], [False, False])
+
+    def test_unusable_certificates_are_disabled_with_their_reason(self):
+        seen = self.run_dialog("""
+            serve({'/identities': async () => answer([{...SYSTEM, key_type: 'ec', unusable: 'Tento certifikát nejde použít.'}]),
+                   '/token-identities': async () => answer([])});
+            const {parts} = build();
+            await flush();
+            console.log(JSON.stringify(optionsOf(parts).map(describe)));
+        """)
+        self.assertEqual(seen[0]["disabled"], True)
+        self.assertEqual(seen[0]["title"], "Tento certifikát nejde použít.")
+
+    def test_replaced_system_entry_disappears(self):
+        seen = self.run_dialog("""
+            serve({'/identities': async () => answer([SYSTEM, {...SYSTEM, id: 'system:' + 'd'.repeat(40), subject: 'Dana'}]),
+                   '/token-identities': async () => answer([token('e', {replaces: SYSTEM.id})])});
+            const {parts} = build();
+            await flush();
+            console.log(JSON.stringify(optionsOf(parts).map(option => option.value)));
+        """)
+        self.assertEqual(seen, ["system:" + "d" * 40, "pkcs11:" + "e" * 40])
+
+    def test_selected_system_entry_moves_to_its_replacement(self):
+        seen = self.run_dialog("""
+            let release;
+            serve({'/identities': async () => answer([SYSTEM]), '/token-identities': () => new Promise(resolve => { release = resolve; })});
+            const {parts} = build();
+            await flush();
+            choose(parts, SYSTEM.id);
+            release(answer([token('e', {replaces: SYSTEM.id})]));
+            await flush();
+            console.log(JSON.stringify(parts.select.value));
+        """)
+        self.assertEqual(seen, "pkcs11:" + "e" * 40)
+
+    def test_pin_label_for_hardware_tokens(self):
+        seen = self.run_dialog("""
+            serve({'/identities': async () => answer([SYSTEM, {...SYSTEM, id: 'file:' + 'f'.repeat(40), source: 'file', needs_password: true}]),
+                   '/token-identities': async () => answer([token('a'), token('s', {token: false, software: true}),
+                                                            token('p', {needs_password: false})])});
+            const {certificates, parts} = build();
+            await flush();
+            const labelOf = id => {
+              choose(parts, id);
+              return {label: parts['[data-cert-password-label]'].textContent, hidden: parts['[data-cert-password]'].hidden,
+                      message: certificates.missingPasswordMessage()};
+            };
+            console.log(JSON.stringify({hardware: labelOf('pkcs11:' + 'a'.repeat(40)), software: labelOf('pkcs11:' + 's'.repeat(40)),
+                                        file: labelOf('file:' + 'f'.repeat(40)), pad: labelOf('pkcs11:' + 'p'.repeat(40))}));
+        """)
+        self.assertEqual(seen["hardware"], {"label": "PIN", "hidden": False, "message": "Zadej PIN."})
+        self.assertEqual(seen["software"], {"label": "Heslo", "hidden": False, "message": "Zadej heslo."})
+        self.assertEqual(seen["file"]["label"], "Heslo k souboru s certifikátem")
+        self.assertIsNone(seen["file"]["message"])
+        self.assertTrue(seen["pad"]["hidden"])
+        self.assertIsNone(seen["pad"]["message"])
+
+    def test_a_typed_pin_is_no_longer_missing(self):
+        seen = self.run_dialog("""
+            serve({'/identities': async () => answer([]), '/token-identities': async () => answer([token('a')])});
+            const {certificates, parts} = build();
+            await flush();
+            choose(parts, 'pkcs11:' + 'a'.repeat(40));
+            parts.input.value = '1234';
+            console.log(JSON.stringify({message: certificates.missingPasswordMessage(), password: certificates.password()}));
+        """)
+        self.assertEqual(seen, {"message": None, "password": "1234"})

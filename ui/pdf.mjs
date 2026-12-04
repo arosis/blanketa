@@ -395,6 +395,8 @@ const actions = {
   },
   sign: async () => {
     if (!certSelect.value) { setStatus('Vyber certifikát pro podpis.'); showSignDialog(); return; }
+    const missingPassword = certificates.missingPasswordMessage();
+    if (missingPassword) { setStatus(missingPassword); showSignDialog(); return; }
     try { localStorage.setItem('zfo-cert', certSelect.value); localStorage.setItem('zfo-sign-mode', signMode()); } catch {}
     try { await timeStamp.store(); } catch (error) { setStatus('Chyba: ' + error.message); showSignDialog(); return; }
     if (!signatureField && signMode() === 'place') startPlacing();

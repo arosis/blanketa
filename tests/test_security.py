@@ -681,6 +681,7 @@ class LocalServer(unittest.TestCase):
     def test_rebound_host_is_refused(self):
         self.assertEqual(self.request("GET", "/?form=cuzk-test", host=f"attacker.example:{self.port}")[0], 403)
         self.assertEqual(self.request("GET", "/identities", host="attacker.example")[0], 403)
+        self.assertEqual(self.request("GET", "/token-identities", host="attacker.example")[0], 403)
 
     def test_post_from_another_origin_is_refused(self):
         status, page = self.request("GET", "/?form=cuzk-test")
