@@ -180,7 +180,7 @@ def list_entries(stderr):
     return entries
 
 
-def find_token(module, serial):
+def find_token(module, serial, stderr):
     import pkcs11
 
     try:
@@ -188,8 +188,8 @@ def find_token(module, serial):
             token = slot.get_token()
             if token_serial(token) == serial:
                 return token
-    except Exception:
-        pass
+    except Exception as failure:
+        note_skipped(module, failure, stderr)
     raise KnownFailure(MESSAGE_TOKEN_GONE)
 
 
@@ -211,11 +211,11 @@ def final_try_or_wrong_pin_message(token):
     return MESSAGE_FINAL_TRY if flags & TokenFlag.USER_PIN_FINAL_TRY else MESSAGE_WRONG_PIN
 
 
-def sign_with_token(module, serial, key_id, mechanism, pin, data):
+def sign_with_token(module, serial, key_id, mechanism, pin, data, stderr):
     import pkcs11
     from pkcs11 import Attribute, Mechanism, ObjectClass, TokenFlag
 
-    token = find_token(module, serial)
+    token = find_token(module, serial, stderr)
     if token.flags & TokenFlag.USER_PIN_LOCKED:
         raise KnownFailure(MESSAGE_PIN_LOCKED)
     to_sign = digest_to_sign(mechanism, data)
@@ -241,7 +241,7 @@ def run_list(stdout, stderr):
     return 0
 
 
-def run_sign(arguments, stdout):
+def run_sign(arguments, stdout, stderr):
     if len(arguments) != 4 or arguments[3] not in MECHANISM_HASHES:
         raise KnownFailure(MESSAGE_BAD_ARGUMENTS)
     module, serial, key_id_hex, mechanism = arguments
@@ -250,7 +250,7 @@ def run_sign(arguments, stdout):
     except ValueError:
         raise KnownFailure(MESSAGE_BAD_ARGUMENTS) from None
     pin, data = split_pin_and_data(binary_stream(sys.stdin, 0, "rb").read())
-    signature = sign_with_token(module, serial, key_id, mechanism, pin, data)
+    signature = sign_with_token(module, serial, key_id, mechanism, pin, data, stderr)
     stdout.write(base64.b64encode(signature))
     return 0
 
@@ -262,7 +262,7 @@ def main(args):
         if args[:1] == ["list"] and len(args) == 1:
             return run_list(stdout, stderr)
         if args[:1] == ["sign"]:
-            return run_sign(args[1:], stdout)
+            return run_sign(args[1:], stdout, stderr)
         raise KnownFailure(MESSAGE_BAD_ARGUMENTS)
     except KnownFailure as failure:
         stderr.write(f"{failure}\n".encode("utf-8"))

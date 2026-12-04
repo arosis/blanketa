@@ -226,6 +226,9 @@ def _field_full_name(widget):
     return ".".join(reversed(parts))
 
 
+SIGNING_HASHES = {"sha256": hashes.SHA256, "sha384": hashes.SHA384, "sha512": hashes.SHA512}
+
+
 class ExternalKeySigner(signers.Signer):
     def __init__(self, key, cert):
         self.key = key
@@ -237,13 +240,16 @@ class ExternalKeySigner(signers.Signer):
                          prefer_pss=False)
 
     async def async_sign_raw(self, data, digest_algorithm, dry_run=False):
+        if digest_algorithm not in SIGNING_HASHES:
+            raise ValueError(f"Unsupported digest algorithm: {digest_algorithm}")
+        hash_algorithm = SIGNING_HASHES[digest_algorithm]()
         if self.ec_curve_bits:
             if dry_run:
                 return bytes(2 * -(-self.ec_curve_bits // 8) + 9)
-            return self.key.sign(data, ec.ECDSA(hashes.SHA256()))
+            return self.key.sign(data, ec.ECDSA(hash_algorithm))
         if dry_run:
             return bytes(self.signing_cert.public_key.bit_size // 8)
-        return self.key.sign(data, padding.PKCS1v15(), hashes.SHA256())
+        return self.key.sign(data, padding.PKCS1v15(), hash_algorithm)
 
 
 def _open_for_validation(pdf):

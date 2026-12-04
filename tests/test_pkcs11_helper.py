@@ -132,7 +132,11 @@ class TestUnexpectedInput(unittest.TestCase):
             not_a_library.flush()
             result = run_helper("sign", not_a_library.name, "serial", "01", "rsa-sha256", stdin=b"1234\ndata")
         self.assertEqual(result.returncode, 2)
-        self.assertEqual(result.stderr.decode().strip(), "Karta nebo token nejsou připojené.")
+        lines = result.stderr.decode().splitlines()
+        self.assertEqual(lines[-1], "Karta nebo token nejsou připojené.")
+        self.assertEqual(len(lines), 2)
+        self.assertIn(not_a_library.name, lines[0])
+        self.assertNotIn("1234", result.stderr.decode())
 
 
 class TestHelperWithoutToken(unittest.TestCase):
@@ -165,6 +169,53 @@ class TestHelperWithoutToken(unittest.TestCase):
         self.assertEqual(pkcs11_helper.final_try_or_wrong_pin_message(Token(TokenFlag.USER_PIN_FINAL_TRY)),
                          "Nesprávný PIN. Další chybný pokus kartu zablokuje.")
         self.assertEqual(pkcs11_helper.final_try_or_wrong_pin_message(Token(TokenFlag.USER_PIN_COUNT_LOW)), "Nesprávný PIN.")
+
+    def locked_token_failure(self, flags, open_raises=None):
+        import pkcs11
+
+        class Token:
+            def open(self, user_pin):
+                raise pkcs11.PinLocked()
+
+        token = Token()
+        token.flags = flags
+        token.open_attempts = []
+        if open_raises is None:
+            def open(user_pin):
+                token.open_attempts.append(user_pin)
+                raise AssertionError("login attempted")
+            token.open = open
+        with mock.patch.object(pkcs11_helper, "find_token", return_value=token):
+            with self.assertRaises(pkcs11_helper.KnownFailure) as raised:
+                pkcs11_helper.sign_with_token("module", "serial", b"\x01", "rsa-sha256", "1234", b"data", io.BytesIO())
+        return str(raised.exception), token.open_attempts
+
+    def test_token_with_a_locked_pin_is_refused_before_any_login(self):
+        from pkcs11 import TokenFlag
+
+        message, attempts = self.locked_token_failure(TokenFlag.LOGIN_REQUIRED | TokenFlag.USER_PIN_LOCKED)
+        self.assertEqual(message, "PIN je zablokovaný. Odblokujte ho nástrojem od vydavatele karty.")
+        self.assertEqual(attempts, [])
+
+    def test_pin_that_gets_locked_during_login_reports_the_same_message(self):
+        from pkcs11 import TokenFlag
+
+        message, _attempts = self.locked_token_failure(TokenFlag.LOGIN_REQUIRED, open_raises=True)
+        self.assertEqual(message, "PIN je zablokovaný. Odblokujte ho nástrojem od vydavatele karty.")
+
+    def test_locked_pin_ends_the_helper_with_exit_code_2_and_the_message_last(self):
+        from pkcs11 import TokenFlag
+
+        class Token:
+            flags = TokenFlag.USER_PIN_LOCKED
+
+        stderr = io.BytesIO()
+        stdout = io.BytesIO()
+        with (mock.patch.object(pkcs11_helper, "find_token", return_value=Token()),
+              mock.patch.object(pkcs11_helper, "binary_stream", side_effect=[stdout, stderr, io.BytesIO(b"1234\ndata")])):
+            self.assertEqual(2, pkcs11_helper.main(["sign", "module", "serial", "01", "rsa-sha256"]))
+        self.assertEqual(stderr.getvalue().decode().strip(), "PIN je zablokovaný. Odblokujte ho nástrojem od vydavatele karty.")
+        self.assertEqual(stdout.getvalue(), b"")
 
     def test_ca_and_non_signing_certificates_are_not_listed(self):
         self.assertTrue(pkcs11_helper.is_listable(certificate(False, content_commitment=True), True, False))

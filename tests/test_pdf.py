@@ -1,4 +1,5 @@
 """PDF forms: their data files, signature field names, choice fields after signing and time stamps."""
+import asyncio
 import hashlib
 import io
 import os
@@ -11,7 +12,7 @@ from asn1crypto import crl as asn1_crl
 from asn1crypto import pdf as asn1_pdf
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from pyhanko.pdf_utils import generic
 from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
 from pyhanko.sign import fields, signers
@@ -250,6 +251,19 @@ class EcFileKeySignatures(unittest.TestCase):
         cert = x509.load_pem_x509_certificate((ROOT / "pki/user-ec.crt").read_bytes())
         signed = pdf_sign.sign_pdf((ROOT / "samples-pdf/zadost.pdf").read_bytes(), key, cert)
         self.assertTrue(pdf_sign.describe_signatures(signed)[-1]["intact"])
+        contents = PdfReader(io.BytesIO(signed)).trailer["/Root"]["/AcroForm"]["/Fields"][-1].get_object()["/V"]["/Contents"]
+        signer_info = cms.ContentInfo.load(bytes(contents))["content"]["signer_infos"][0]
+        self.assertEqual(signer_info["signature_algorithm"]["algorithm"].native, "sha256_ecdsa")
+
+    def test_signer_hashes_with_the_digest_algorithm_it_is_given(self):
+        key = serialization.load_pem_private_key((ROOT / "pki/user-ec.key").read_bytes(), None)
+        cert = x509.load_pem_x509_certificate((ROOT / "pki/user-ec.crt").read_bytes())
+        signer = pdf_sign.ExternalKeySigner(key, cert)
+        for name, hash_class in (("sha256", hashes.SHA256), ("sha384", hashes.SHA384), ("sha512", hashes.SHA512)):
+            signature = asyncio.run(signer.async_sign_raw(b"data", name))
+            cert.public_key().verify(signature, b"data", ec.ECDSA(hash_class()))
+        with self.assertRaises(ValueError):
+            asyncio.run(signer.async_sign_raw(b"data", "md5"))
 
 
 @needs_test_token
