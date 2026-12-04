@@ -1,5 +1,8 @@
 """PDF forms: their data files, signature field names, choice fields after signing and time stamps."""
+import asyncio
+import hashlib
 import io
+import os
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
@@ -9,7 +12,7 @@ from asn1crypto import crl as asn1_crl
 from asn1crypto import pdf as asn1_pdf
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from pyhanko.pdf_utils import generic
 from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
 from pyhanko.sign import fields, signers
@@ -21,9 +24,10 @@ from pypdf.generic import (
     NumberObject,
     TextStringObject,
 )
-from support import ROOT
+from support import ROOT, TEST_TOKEN_ENV, needs_test_token
 
 import app
+import certstore
 import pdf_form_data
 import pdf_sign
 import trustlist
@@ -239,6 +243,55 @@ class OwnerPasswordForms(unittest.TestCase):
         self.assertEqual(PdfReader(io.BytesIO(signed)).trailer["/ID"][0], PdfReader(io.BytesIO(original)).trailer["/ID"][0])
         self.assertTrue(pdf_sign.describe_signatures(signed)[-1]["intact"])
         self.assertEqual(pdf_sign.form_fields(signed)["jmeno"], "Jana Nováková")
+
+
+class EcFileKeySignatures(unittest.TestCase):
+    def test_pdf_signed_with_an_ec_file_key_verifies(self):
+        key = serialization.load_pem_private_key((ROOT / "pki/user-ec.key").read_bytes(), None)
+        cert = x509.load_pem_x509_certificate((ROOT / "pki/user-ec.crt").read_bytes())
+        signed = pdf_sign.sign_pdf((ROOT / "samples-pdf/zadost.pdf").read_bytes(), key, cert)
+        self.assertTrue(pdf_sign.describe_signatures(signed)[-1]["intact"])
+        contents = PdfReader(io.BytesIO(signed)).trailer["/Root"]["/AcroForm"]["/Fields"][-1].get_object()["/V"]["/Contents"]
+        signer_info = cms.ContentInfo.load(bytes(contents))["content"]["signer_infos"][0]
+        self.assertEqual(signer_info["signature_algorithm"]["algorithm"].native, "sha256_ecdsa")
+
+    def test_signer_hashes_with_the_digest_algorithm_it_is_given(self):
+        key = serialization.load_pem_private_key((ROOT / "pki/user-ec.key").read_bytes(), None)
+        cert = x509.load_pem_x509_certificate((ROOT / "pki/user-ec.crt").read_bytes())
+        signer = pdf_sign.ExternalKeySigner(key, cert)
+        for name, hash_class in (("sha256", hashes.SHA256), ("sha384", hashes.SHA384), ("sha512", hashes.SHA512)):
+            signature = asyncio.run(signer.async_sign_raw(b"data", name))
+            cert.public_key().verify(signature, b"data", ec.ECDSA(hash_class()))
+        with self.assertRaises(ValueError):
+            asyncio.run(signer.async_sign_raw(b"data", "md5"))
+
+
+@needs_test_token
+class TokenKeySignatures(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch.dict(os.environ, TEST_TOKEN_ENV)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def sign_with_token_certificate(self, file_name):
+        der = x509.load_pem_x509_certificate((ROOT / "pki" / file_name).read_bytes()).public_bytes(serialization.Encoding.DER)
+        key, cert = certstore.load_identity(f"pkcs11:{hashlib.sha1(der).hexdigest()}", "1234")
+        form = (ROOT / "samples-pdf/zadost.pdf").read_bytes()
+        return pdf_sign.sign_pdf(form, key, cert), cert
+
+    def signer_algorithm(self, signed):
+        contents = PdfReader(io.BytesIO(signed)).trailer["/Root"]["/AcroForm"]["/Fields"][-1].get_object()["/V"]["/Contents"]
+        return cms.ContentInfo.load(bytes(contents))["content"]["signer_infos"][0]["signature_algorithm"]["algorithm"].native
+
+    def test_pdf_signed_with_an_ec_token_key_verifies(self):
+        signed, _cert = self.sign_with_token_certificate("user-ec.crt")
+        self.assertTrue(pdf_sign.describe_signatures(signed)[-1]["intact"])
+        self.assertEqual(self.signer_algorithm(signed), "sha256_ecdsa")
+
+    def test_pdf_signed_with_an_rsa_token_key_verifies(self):
+        signed, _cert = self.sign_with_token_certificate("user.crt")
+        self.assertTrue(pdf_sign.describe_signatures(signed)[-1]["intact"])
+        self.assertEqual(self.signer_algorithm(signed), "sha256_rsa")
 
 
 class TimeStamps(unittest.TestCase):

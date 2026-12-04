@@ -14,7 +14,7 @@ APP="build/Blanketa.app"
   --add-data "$PWD/$V/xslt:$V/xslt" --add-data "$PWD/$V/scripts:$V/scripts" --add-data "$PWD/$V/styles:$V/styles" \
   --add-data "$PWD/ui:ui" --add-data "$PWD/vendor/pdfjs:vendor/pdfjs" --add-data "$PWD/VERSION:." \
   --collect-all pyhanko --collect-all pyhanko_certvalidator --collect-all uharfbuzz --collect-submodules fontTools --collect-data tzdata --collect-data certifi \
-  --collect-submodules zfoengine --hidden-import lxml._elementpath app.py
+  --collect-submodules zfoengine --hidden-import lxml._elementpath --hidden-import pkcs11_helper --collect-all pkcs11 app.py
 
 # The Swift parts target the oldest macOS Info.plist promises; otherwise swiftc targets the build machine's own.
 MACOS_TARGET="arm64-apple-macos$(plutil -extract LSMinimumSystemVersion raw macapp/Info.plist)"

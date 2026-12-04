@@ -822,7 +822,7 @@
 
   // Certificates for signing. The select joins the toolbar only after the form scripts have
   // wired up their own selects, so they do not treat it as a form field.
-  const certificates = window.zfoCertificates(SESSION);
+  const certificates = window.zfoCertificates(SESSION, {rsaOnly: true});
   const certSelect = certificates.select;
 
   const info = pageData.info;
@@ -1218,14 +1218,17 @@
       signatures = result.signatures; changed = false; renderSignatures();
       savedStatus('Uloženo do', result.saved);
     },
-    save: () => { closeMenus(); signDialog.returnValue = ''; signDialog.showModal(); certSelect.focus(); },
+    save: () => { closeMenus(); signDialog.returnValue = ''; signDialog.showModal(); certSelect.focus(); certificates.refresh(); },
     sign: async () => {
       await queue;
       if (!certSelect.value) { setStatus('Vyber certifikát pro podpis.'); actions.save(); return; }
+      const missingPassword = certificates.missingPasswordMessage();
+      if (missingPassword) { setStatus(missingPassword); actions.save(); return; }
       certificates.remember();
       setStatus('Podepisuji… (token si může vyžádat PIN)');
-      const response = await fetch('/save?s=' + SESSION + '&cert=' + encodeURIComponent(certSelect.value),
-                              {method: 'POST', body: JSON.stringify({password: certificates.password()})});
+      const body = JSON.stringify({password: certificates.password()});
+      certificates.clearPassword();
+      const response = await fetch('/save?s=' + SESSION + '&cert=' + encodeURIComponent(certSelect.value), {method: 'POST', body});
       if (!response.ok) { setStatus('Chyba: ' + await response.text()); return; }
       const result = await response.json();
       signatures = result.signatures; changed = false; renderSignatures();

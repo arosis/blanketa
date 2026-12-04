@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import padding
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from lxml import etree
 
 DS = "http://www.w3.org/2000/09/xmldsig#"
@@ -56,6 +56,8 @@ def fill_data_instance(inner, values, strict=True):
 
 
 def sign_form(fo_bytes, key, cert, algorithm="sha256", values=None, strict=True):
+    if not isinstance(cert.public_key(), rsa.RSAPublicKey):
+        raise ValueError("Podpis ZFO vyžaduje certifikát s\u00a0klíčem RSA.")
     signature_method, digest_method, signature_hash, digest_function = ALGORITHMS[algorithm]
     inner = etree.fromstring(fo_bytes, etree.XMLParser(huge_tree=True))
     if values:

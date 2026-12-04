@@ -705,6 +705,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._serve_attachment(url.query)
         if url.path == "/identities":
             return self._send_json(certstore.signing_identities())
+        if url.path == "/token-identities":
+            return self._send_token_identities(url.query)
         if url.path == "/codelists-progress":
             progress = codelists.download_progress(first_query_value(url.query, "t"))
             return self._send_json(progress) if progress else self._send_not_found()
@@ -716,6 +718,15 @@ class Handler(BaseHTTPRequestHandler):
         if not name:
             return self._serve_form_list()
         return self._serve_form_page(name, url.query)
+
+    def _send_token_identities(self, query):
+        if first_query_value(query, "s") not in SESSIONS:
+            return self._send_not_found()
+        try:
+            identities = certstore.token_identities()
+        except (LookupError, RuntimeError, ValueError, OSError) as error:
+            return self._send_error_message(error)
+        return self._send_json(identities)
 
     def _serve_settings_window(self, path):
         if path == "/":
@@ -979,6 +990,9 @@ def install_update(args):
 
 def main(args):
     global SINGLE_FILE, SETTINGS_ONLY
+    if args[:1] == ["--pkcs11"]:
+        import pkcs11_helper
+        sys.exit(pkcs11_helper.main(args[1:]))
     if args[:1] == ["--install-update"]:
         install_update(args[1:])
         return

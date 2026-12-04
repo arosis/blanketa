@@ -36,7 +36,8 @@ def pyinstaller():
             *data("assets/blanketa.png", "assets"), *data("VERSION", "."),
             "--collect-all", "pyhanko", "--collect-all", "pyhanko_certvalidator", "--collect-all", "uharfbuzz",
             "--collect-submodules", "fontTools", "--collect-data", "tzdata", "--collect-data", "certifi", "--collect-submodules", "zfoengine",
-            "--hidden-import", "app", "--hidden-import", "lxml._elementpath", "--collect-all", "webview"]
+            "--hidden-import", "app", "--hidden-import", "lxml._elementpath", "--hidden-import", "pkcs11_helper", "--collect-all", "pkcs11",
+            "--collect-all", "webview"]
     if IS_WINDOWS:
         args += ["--windowed", *data("winsign.ps1", "."), *data("packaging/update/swap.ps1", "update")]
     else:
