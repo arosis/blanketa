@@ -979,6 +979,9 @@ def install_update(args):
 
 def main(args):
     global SINGLE_FILE, SETTINGS_ONLY
+    if args[:1] == ["--pkcs11"]:
+        import pkcs11_helper
+        sys.exit(pkcs11_helper.main(args[1:]))
     if args[:1] == ["--install-update"]:
         install_update(args[1:])
         return

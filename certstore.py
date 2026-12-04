@@ -11,6 +11,8 @@ from pathlib import Path
 
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 from cryptography.hazmat.primitives.serialization import pkcs12
 
 import keychain
@@ -101,6 +103,93 @@ def _windows_identities():
         yield item
 
 
+PKCS11_LIST_TIMEOUT = 15
+PKCS11_SIGN_TIMEOUT = 30
+PKCS11_PROTECTED_SIGN_TIMEOUT = 120
+MESSAGE_CARD_UNRESPONSIVE = "Karta neodpověděla. Zkuste ji vytáhnout a znovu vložit."
+MESSAGE_NO_CARD = "Karta nebo token nejsou připojené."
+MESSAGE_EC_UNUSABLE = "Tento certifikát zatím nejde použít k\u00a0podpisu."
+PKCS11_MECHANISMS = {("rsa", "sha1"): "rsa-sha1", ("rsa", "sha256"): "rsa-sha256", ("ec", "sha256"): "ecdsa-sha256"}
+HELPER_KNOWN_FAILURE = 2
+
+
+def helper_command():
+    if FROZEN:
+        return [sys.executable, "--pkcs11"] if IS_MAC else [sys.executable, "--serve", "--pkcs11"]
+    return [sys.executable, "-I", str(ROOT / "pkcs11_helper.py")]
+
+
+def _run_pkcs11_helper(args, stdin, timeout):
+    try:
+        result = subprocess.run([*helper_command(), *args], input=stdin, capture_output=True, timeout=timeout,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(MESSAGE_CARD_UNRESPONSIVE) from None
+    if result.returncode == HELPER_KNOWN_FAILURE:
+        raise RuntimeError(result.stderr.decode(errors="replace").strip())
+    if result.returncode:
+        raise RuntimeError("Práce s kartou selhala.")
+    return result.stdout
+
+
+def _helper_entries():
+    return json.loads(_run_pkcs11_helper(["list"], b"", PKCS11_LIST_TIMEOUT))
+
+
+def _thumbprint(der):
+    return hashlib.sha1(der).hexdigest()
+
+
+class Pkcs11Key:
+    def __init__(self, module, serial, cka_id, key_type, protected_auth, pin):
+        self.module, self.serial, self.cka_id, self.key_type = module, serial, cka_id, key_type
+        self.protected_auth, self.pin = protected_auth, pin
+
+    def sign(self, data, padding_or_ecdsa, algorithm=None):
+        hash_name = (algorithm or padding_or_ecdsa.algorithm).name
+        mechanism = PKCS11_MECHANISMS.get((self.key_type, hash_name))
+        if mechanism is None:
+            raise ValueError(f"nepodporovaný algoritmus {self.key_type}/{hash_name}")
+        pin = b"" if self.protected_auth else self.pin.encode()
+        timeout = PKCS11_PROTECTED_SIGN_TIMEOUT if self.protected_auth else PKCS11_SIGN_TIMEOUT
+        output = _run_pkcs11_helper(["sign", self.module, self.serial, self.cka_id, mechanism], pin + b"\n" + data,
+                                    timeout)
+        signature = base64.b64decode(output.strip())
+        if self.key_type == "ec":
+            half = len(signature) // 2
+            return encode_dss_signature(int.from_bytes(signature[:half], "big"), int.from_bytes(signature[half:], "big"))
+        return signature
+
+
+def token_identities():
+    system = {identity["id"]: identity for identity in signing_identities() if identity["source"] == "system"}
+    found = {}
+    for entry in _helper_entries():
+        cert = x509.load_der_x509_certificate(base64.b64decode(entry["certificate"]))
+        sha1 = _thumbprint(cert.public_bytes(serialization.Encoding.DER))
+        system_id = f"system:{sha1}"
+        if sha1 in found or (system_id in system and entry["key_type"] == "rsa"):
+            continue
+        identity = {"id": f"pkcs11:{sha1}", "subject": _common_name(cert), "source": "pkcs11",
+                    "token": entry["hardware"], "software": not entry["hardware"],
+                    "needs_password": not entry["protected_auth"], "not_after": f"{cert.not_valid_after_utc:%d. %m. %Y}",
+                    "key_type": entry["key_type"]}
+        if system_id in system:
+            identity["replaces"] = system_id
+        found[sha1] = identity
+    return list(found.values())
+
+
+def _load_token_identity(sha1, pin):
+    for entry in _helper_entries():
+        cert = x509.load_der_x509_certificate(base64.b64decode(entry["certificate"]))
+        if _thumbprint(cert.public_bytes(serialization.Encoding.DER)) == sha1:
+            key = Pkcs11Key(entry["module"], entry["serial"], entry["cka_id"], entry["key_type"],
+                            entry["protected_auth"], pin or "")
+            return key, cert
+    raise LookupError(MESSAGE_NO_CARD)
+
+
 def _files_index():
     path = config_dir() / "certificates.json"
     return path, (json.loads(path.read_text(encoding="utf-8")) if path.exists() else [])
@@ -119,7 +208,8 @@ def add_pfx(data, password):
     (folder / f"{sha1}.p12").write_bytes(data)
     index_path, index = _files_index()
     index = [entry for entry in index if entry["sha1"] != sha1] + [
-        {"sha1": sha1, "subject": _common_name(cert), "not_after": f"{cert.not_valid_after_utc:%d. %m. %Y}"}]
+        {"sha1": sha1, "subject": _common_name(cert), "not_after": f"{cert.not_valid_after_utc:%d. %m. %Y}",
+         "key_type": _key_type(cert.public_key())}]
     index_path.write_text(json.dumps(index), encoding="utf-8")
     return sha1
 
@@ -139,9 +229,17 @@ def _load_pfx(path, password):
     return key, cert
 
 
+def _key_type(public_key):
+    return "ec" if isinstance(public_key, ec.EllipticCurvePublicKey) else "rsa"
+
+
 def _identity_entry(source, sha1, subject, cert, token=False, needs_password=False):
-    return {"id": f"{source}:{sha1}", "subject": subject, "token": token, "source": source,
-            "needs_password": needs_password, "not_after": f"{cert.not_valid_after_utc:%d. %m. %Y}", "cert": cert}
+    entry = {"id": f"{source}:{sha1}", "subject": subject, "token": token, "source": source,
+             "needs_password": needs_password, "not_after": f"{cert.not_valid_after_utc:%d. %m. %Y}",
+             "key_type": _key_type(cert.public_key()), "cert": cert}
+    if source == "system" and entry["key_type"] == "ec":
+        entry["unusable"] = MESSAGE_EC_UNUSABLE
+    return entry
 
 
 def _common_name(cert):
@@ -176,7 +274,8 @@ def signing_identities():
     for entry in _files_index()[1]:
         if (config_dir() / "certificates" / f"{entry['sha1']}.p12").exists():
             found.append({"id": f"file:{entry['sha1']}", "subject": entry["subject"], "token": False, "source": "file",
-                          "needs_password": True, "not_after": entry["not_after"]})
+                          "needs_password": True, "not_after": entry["not_after"],
+                          "key_type": entry.get("key_type", "rsa")})
     return found
 
 
@@ -190,6 +289,8 @@ def _validated_sha1(value):
 def load_identity(identity_id, password=None):
     source, sha1 = identity_id.split(":", 1)
     sha1 = _validated_sha1(sha1.lower())
+    if source == "pkcs11":
+        return _load_token_identity(sha1, password)
     if source == "file":
         return _load_pfx(config_dir() / "certificates" / f"{sha1}.p12", password)
     if source == "test" and not IS_MAC:
