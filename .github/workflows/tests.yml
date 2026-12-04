@@ -103,4 +103,4 @@ jobs:
           python -m coverage report --sort=cover
           { echo '### Test coverage'; echo '```'; python -m coverage report --sort=cover; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Signing selftest (PFX file)
-        run: tools/make-test-pki.sh && python -I tools/selftest.py test
+        run: tools/make-test-pki.sh && tools/make-test-token.sh && python -I tools/selftest.py test
