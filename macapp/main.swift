@@ -360,6 +360,11 @@ final class FormWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUI
     }
 
     @objc private func pdfSaveDidFinish(_ operation: NSPrintOperation, success: Bool, contextInfo: UnsafeMutableRawPointer?) {
+        // Without a print panel AppKit finishes the operation on its own thread; WebKit kills the app when called from there.
+        DispatchQueue.main.async { self.reportPdfSave(success: success) }
+    }
+
+    private func reportPdfSave(success: Bool) {
         isSavingPdf = false
         guard let url = pdfBeingSaved else { return }
         pdfBeingSaved = nil
