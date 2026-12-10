@@ -324,7 +324,9 @@ class OpeningForms(unittest.TestCase):
     """Most of the time goes in the page, which no test here can run; these guard the engine's part and the page's fixes."""
     SECTIONS = 50
     FEW_SECTIONS = 10
-    TIMED_OPENINGS = 3
+    TIMED_ROUNDS = 2
+    # Usually about two seconds, about twenty on the slowest runner seen; only a many-fold slowdown of the engine reaches it.
+    SLOWEST_ACCEPTABLE_OPENING = 120
 
     @classmethod
     def setUpClass(cls):
@@ -359,18 +361,19 @@ class OpeningForms(unittest.TestCase):
             answer = app.engine.handle(session["doc"], message, "")
         return answer
 
-    def fastest_opening(self, form):
-        durations = []
-        for _ in range(self.TIMED_OPENINGS):
-            started = time.monotonic()
-            self.open_in_engine(form)
-            durations.append(time.monotonic() - started)
-        return min(durations)
+    def timed_opening(self, form):
+        started = time.monotonic()
+        self.open_in_engine(form)
+        return time.monotonic() - started
 
     def test_engine_answers_quickly_with_many_sections(self):
-        # Against the same form with fewer sections on the same machine, so a slow CI runner slows both alike.
-        few, many = self.fastest_opening("few-sections"), self.fastest_opening("many-sections")
-        self.assertLess(many / few, self.SECTIONS / self.FEW_SECTIONS, "the engine slows down faster than sections are added")
+        # Against the same form with fewer sections, alternating on the same machine, so a slow CI runner slows both alike.
+        few, many = [], []
+        for _ in range(self.TIMED_ROUNDS):
+            few.append(self.timed_opening("few-sections"))
+            many.append(self.timed_opening("many-sections"))
+        self.assertLess(min(many) / min(few), self.SECTIONS / self.FEW_SECTIONS, "the engine slows down faster than sections are added")
+        self.assertLess(min(many), self.SLOWEST_ACCEPTABLE_OPENING)
 
     def test_engine_lists_every_section(self):
         answer = self.open_in_engine("many-sections")
