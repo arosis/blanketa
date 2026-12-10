@@ -38,6 +38,10 @@ class SavingAsPdf(unittest.TestCase):
         self.assertIn("'save-pdf': () => savePdf()", page)
         self.assertIn("if (result.savePdf) savePdf(result.savePdf.name);", page)
 
+    def test_the_save_button_offers_saving_as_pdf(self):
+        save_menu = re.search(r'data-menu-list="save".*?</div>', ui_source("shell.html"), re.S).group(0)
+        self.assertIn('<button data-action="save-pdf">Uložit jako PDF…</button>', save_menu)
+
 
 @needs_node
 class PdfFailure(unittest.TestCase):
