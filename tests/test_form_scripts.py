@@ -599,11 +599,18 @@ class WindowFunctions(unittest.TestCase):
         self.assertTrue(self.click(PRINT_COPY % "" + "doc.ShowData(pdf);")["print"])
         self.assertNotIn("print", self.click("GetDocument().NavigationDlg(0, 0);"))
 
-    def test_saving_the_filled_form_as_pdf_prints_it_and_says_where_the_pdf_comes_from(self):
+    def test_saving_the_filled_form_as_pdf_asks_to_save_a_pdf(self):
         result = self.click(PRINT_COPY % "" + "doc.SaveData(pdf, 'Zadost_nepodepsany.pdf');")
-        self.assertTrue(result["print"])
-        self.assertEqual(result["notices"], [form_scripts.PDF_FROM_PRINT_NOTICE])
+        self.assertEqual(result["savePdf"], {"name": "Zadost_nepodepsany.pdf"})
+        self.assertNotIn("print", result)
         self.assertNotIn("save", result)
+        self.assertFalse(result.get("notices"))
+
+    def test_the_pdf_is_saved_once_whatever_the_form_asks_about_further_pages(self):
+        result = self.click(PRINT_COPY % "" + "doc.SaveData(pdf, 'Zadost.pdf'); if (MessageBox('Další stránka?', '', MB_YESNO) == IDYES)"
+                            " { doc.SaveData(pdf, 'Zadost-2.pdf'); doc.GetElement().SetDataTo('a', 'další'); }")
+        self.assertEqual(result["savePdf"], {"name": "Zadost.pdf"})
+        self.assertEqual(result["values"], {})
 
     def test_the_form_is_printed_once_whatever_the_form_asks_about_further_pages(self):
         result = self.click(PRINT_COPY % "" + "doc.ShowData(pdf); if (MessageBox('Další stránka?', '', MB_YESNO) == IDYES)"
@@ -616,6 +623,12 @@ class WindowFunctions(unittest.TestCase):
         form = form_with_stylesheets("", (EXPORT,)).replace(b'form602bind="a"/>', b'form602bind="a" form602onchange=' + script + b"/>")
         result = form_scripts.run_field_change_script(engine.open_document(form), "a", "", [])
         self.assertEqual(result["refused"], "tisk bez stisku tlačítka")
+
+    def test_a_changed_field_saves_no_pdf(self):
+        script = quoteattr("{" + PRINT_COPY % "" + "doc.SaveData(pdf, 'Zadost.pdf');}").encode()
+        form = form_with_stylesheets("", (EXPORT,)).replace(b'form602bind="a"/>', b'form602bind="a" form602onchange=' + script + b"/>")
+        result = form_scripts.run_field_change_script(engine.open_document(form), "a", "", [])
+        self.assertEqual(result["refused"], "uložení PDF bez stisku tlačítka")
 
     def test_a_changed_field_neither_closes_the_window_nor_saves_data_nor_offers_the_parts(self):
         for action, stop in (("doc.CloseApp(CLOSE_IGNORECHANGES);", "zavření okna bez stisku tlačítka"),

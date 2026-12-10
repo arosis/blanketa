@@ -621,7 +621,7 @@
   const REFUSAL_EXPLANATIONS = new Map([
     ['SendData', SERVER_OF_THE_OFFICE_REFUSED],
     ['SendDataToEPortal', SERVER_OF_THE_OFFICE_REFUSED],
-    ['VariantToBase64', 'Formulář chtěl k\u00a0podání přiložit soubor nebo své PDF, což Blanketa neumí. Formulář uložte a\u00a0podejte e-mailem nebo datovou schránkou; PDF získáte tiskem do PDF.'],
+    ['VariantToBase64', 'Formulář chtěl k\u00a0podání přiložit soubor nebo své PDF, což Blanketa neumí. Formulář uložte a\u00a0podejte e-mailem nebo datovou schránkou; PDF uložíte příkazem Uložit jako PDF.'],
     ['Base64ToVariant', 'Formulář chtěl uložit soubor ze svých dat, například odeslanou žádost z\u00a0portálu úřadu. To Blanketa neumí.'],
     ['GetUploadedFileData', ATTACHMENTS_REFUSED],
     ['SetBinData', ATTACHMENTS_REFUSED],
