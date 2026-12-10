@@ -976,7 +976,7 @@
   };
   window.zfoDataSaved = path => savedStatus('Data uložena do', path);
   window.zfoPdfSaved = path => savedStatus('PDF uloženo do', path);
-  window.zfoPdfFailed = message => setStatus(`PDF se nepodařilo uložit: ${message}`);
+  window.zfoPdfFailed = reason => setStatus(reason ? `PDF se nepodařilo uložit: ${reason}` : 'PDF se nepodařilo uložit.');
   const importData = () => chooseFile('.xml,text/xml,application/xml', async file => {
     const response = await fetch('/import-data?s=' + SESSION, {method: 'POST', body: await file.text()});
     if (!response.ok) { setStatus('Import se nepodařil: ' + await response.text()); return; }

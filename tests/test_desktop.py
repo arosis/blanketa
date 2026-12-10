@@ -135,15 +135,15 @@ class DesktopPdfSaving(unittest.TestCase):
         self.window.evaluate_js.side_effect = lambda script: setattr(self, "reporting_thread", threading.current_thread()) or reported.set()
         return reported
 
-    def finish(self, error):
+    def finish(self, saved):
         reported = self.page_call()
-        self.print_page_to_pdf.call_args.args[2](error)
+        self.print_page_to_pdf.call_args.args[2](saved)
         self.assertTrue(reported.wait(5))
         return self.window.evaluate_js.call_args.args[0]
 
     def test_pdf_result_reaches_the_page_from_another_thread(self):
         self.save(str(self.folder / "zadost.pdf"))
-        self.finish(None)
+        self.finish(True)
         self.assertIsNot(self.reporting_thread, threading.current_thread())
 
     def test_pdf_that_fails_to_start_is_reported_on_the_page(self):
@@ -151,7 +151,7 @@ class DesktopPdfSaving(unittest.TestCase):
         reported = self.page_call()
         self.save(str(self.folder / "zadost.pdf"))
         self.assertTrue(reported.wait(5))
-        self.assertIn("zfoPdfFailed", self.window.evaluate_js.call_args.args[0])
+        self.assertEqual(self.window.evaluate_js.call_args.args[0], "window.zfoPdfFailed && zfoPdfFailed()")
 
     def test_name_without_extension_asks_again_before_replacing_an_existing_pdf(self):
         (self.folder / "zadost.pdf").write_bytes(b"%PDF old")
@@ -165,7 +165,7 @@ class DesktopPdfSaving(unittest.TestCase):
         self.assertEqual((dialog["save_filename"], dialog["directory"], dialog["file_types"]),
                          ("zadost.pdf", str(self.folder), ("PDF (*.pdf)",)))
         self.assertEqual(self.print_page_to_pdf.call_args.args[:2], (self.window, self.folder / "zadost.pdf"))
-        self.assertEqual(self.finish(None), f"window.zfoPdfSaved && zfoPdfSaved({json.dumps(str(self.folder / 'zadost.pdf'))})")
+        self.assertEqual(self.finish(True), f"window.zfoPdfSaved && zfoPdfSaved({json.dumps(str(self.folder / 'zadost.pdf'))})")
 
     def test_cancelled_pdf_dialog_does_nothing(self):
         self.save(None)
@@ -174,7 +174,7 @@ class DesktopPdfSaving(unittest.TestCase):
 
     def test_failed_pdf_is_reported_on_the_page(self):
         self.save(str(self.folder / "zadost.pdf"))
-        self.assertEqual(self.finish("Disk je plný."), 'window.zfoPdfFailed && zfoPdfFailed("Disk je pln\\u00fd.")')
+        self.assertEqual(self.finish(False), "window.zfoPdfFailed && zfoPdfFailed()")
 
     def test_pdf_name_without_extension_gets_it(self):
         self.save(str(self.folder / "zadost"))

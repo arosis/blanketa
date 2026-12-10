@@ -364,8 +364,12 @@ final class FormWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUI
         guard let url = pdfBeingSaved else { return }
         pdfBeingSaved = nil
         let saved = success && FileManager.default.fileExists(atPath: url.path)
-        let argument = String(data: try! JSONEncoder().encode(saved ? url.path : "PDF se nevytvořilo."), encoding: .utf8)!
-        webView.evaluateJavaScript(saved ? "window.zfoPdfSaved && zfoPdfSaved(\(argument))" : "window.zfoPdfFailed && zfoPdfFailed(\(argument))")
+        guard saved else {
+            webView.evaluateJavaScript("window.zfoPdfFailed && zfoPdfFailed()")
+            return
+        }
+        let path = String(data: try! JSONEncoder().encode(url.path), encoding: .utf8)!
+        webView.evaluateJavaScript("window.zfoPdfSaved && zfoPdfSaved(\(path))")
     }
 
     private func printPdfFile(_ url: URL) {

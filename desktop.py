@@ -63,7 +63,6 @@ def print_pdf_file(path, window):
 
 
 A4_INCHES = (8.27, 11.69)
-PDF_NOT_CREATED = "PDF se nevytvořilo."
 
 
 def print_page_to_pdf(window, target, finished):
@@ -80,9 +79,9 @@ def print_page_to_pdf_with_webview2(window, target, finished):
 
     def report(task):
         try:
-            finished(None if task.Result else PDF_NOT_CREATED)
+            finished(bool(task.Result))
         except Exception:
-            finished(PDF_NOT_CREATED)
+            finished(False)
 
     def start():
         try:
@@ -94,7 +93,7 @@ def print_page_to_pdf_with_webview2(window, target, finished):
             settings.ShouldPrintHeaderAndFooter = False
             core.PrintToPdfAsync(str(target), settings).ContinueWith(Action[Task[Boolean]](report))
         except Exception:
-            finished(PDF_NOT_CREATED)
+            finished(False)
 
     window.native.Invoke(Func[Type](start))
 
@@ -109,14 +108,14 @@ def print_page_to_pdf_with_qt(window, target, finished):
         if path != str(target):
             return
         page.pdfPrintingFinished.disconnect(report)
-        finished(None if success else PDF_NOT_CREATED)
+        finished(bool(success))
 
     page.pdfPrintingFinished.connect(report)
     try:
         page.printToPdf(str(target), QPageLayout(QPageSize(QPageSize.PageSizeId.A4), QPageLayout.Orientation.Portrait, QMarginsF()))
     except Exception:
         page.pdfPrintingFinished.disconnect(report)
-        finished(PDF_NOT_CREATED)
+        finished(False)
 
 
 def show_print_preview_or_open(path, window):
@@ -281,20 +280,20 @@ class Bridge:
         if target is None:
             return
 
-        def report(error):
-            if error is None:
+        def report(saved):
+            if saved:
                 window.evaluate_js(f"window.zfoPdfSaved && zfoPdfSaved({json.dumps(str(target))})")
             else:
-                window.evaluate_js(f"window.zfoPdfFailed && zfoPdfFailed({json.dumps(error)})")
+                window.evaluate_js("window.zfoPdfFailed && zfoPdfFailed()")
 
-        def report_off_the_gui_thread(error):
+        def report_off_the_gui_thread(saved):
             # Qt's evaluate_js waits for an answer that the GUI thread itself has to deliver.
-            threading.Thread(target=report, args=(error,), daemon=True).start()
+            threading.Thread(target=report, args=(saved,), daemon=True).start()
 
         try:
             print_page_to_pdf(window, target, report_off_the_gui_thread)
         except Exception:
-            report_off_the_gui_thread(PDF_NOT_CREATED)
+            report_off_the_gui_thread(False)
 
     def _save_attachments(self, window, request):
         files = request.get("files")

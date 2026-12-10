@@ -763,10 +763,10 @@ def _result_of_finished_run(document, host, values_before, data_before):
     result["save"] = host.file_to_save
   if host.document_to_open is not None:
     result["open"] = {"url": host.document_to_open, "question": _question_before_opening(host.document_to_open)}
-  if host.prints_form:
-    result["print"] = True
   if host.pdf_to_save is not None:
     result["savePdf"] = {"name": host.pdf_to_save}
+  elif host.prints_form:
+    result["print"] = True
   if host.closes_window:
     result["close"] = True
   if host.offers_navigation:

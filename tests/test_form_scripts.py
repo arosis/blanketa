@@ -606,6 +606,11 @@ class WindowFunctions(unittest.TestCase):
         self.assertNotIn("save", result)
         self.assertFalse(result.get("notices"))
 
+    def test_a_form_that_also_shows_the_pdf_only_saves_it(self):
+        result = self.click(PRINT_COPY % "" + "doc.ShowData(pdf); doc.SaveData(pdf, 'Zadost.pdf');")
+        self.assertEqual(result["savePdf"], {"name": "Zadost.pdf"})
+        self.assertNotIn("print", result)
+
     def test_the_pdf_is_saved_once_whatever_the_form_asks_about_further_pages(self):
         result = self.click(PRINT_COPY % "" + "doc.SaveData(pdf, 'Zadost.pdf'); if (MessageBox('Další stránka?', '', MB_YESNO) == IDYES)"
                             " { doc.SaveData(pdf, 'Zadost-2.pdf'); doc.GetElement().SetDataTo('a', 'další'); }")

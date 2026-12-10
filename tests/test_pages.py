@@ -40,6 +40,27 @@ class SavingAsPdf(unittest.TestCase):
 
 
 @needs_node
+class PdfFailure(unittest.TestCase):
+    """Runs the failure report of ui/shell.js: the host gives a reason only when it knows one."""
+    SCRIPT = """
+    const window = globalThis;
+    const setStatus = text => console.log(JSON.stringify(text));
+    %s
+    zfoPdfFailed(...JSON.parse(process.argv[1]));
+    """
+
+    def status(self, *args):
+        line = re.search(r"window\.zfoPdfFailed = .*?;\n", ui_source("shell.js")).group(0)
+        return json.loads(run_in_node(self.SCRIPT % line, json.dumps(args)))
+
+    def test_a_failure_without_a_reason_says_it_once(self):
+        self.assertEqual(self.status(), "PDF se nepodařilo uložit.")
+
+    def test_a_failure_with_a_reason_names_it(self):
+        self.assertEqual(self.status("Disk je plný."), "PDF se nepodařilo uložit: Disk je plný.")
+
+
+@needs_node
 class SignatureReplacementNotice(unittest.TestCase):
     """Runs the button answers of ui/shell.html: a change of the data shows that the data signature will be replaced."""
     SCRIPT = """
