@@ -62,6 +62,51 @@ def print_pdf_file(path, window):
     linux_print.run_on_gui_thread(lambda: show_print_preview_or_open(path, window))
 
 
+A4_INCHES = (8.27, 11.69)
+PDF_NOT_CREATED = "PDF se nevytvořilo."
+
+
+def print_page_to_pdf(window, target, finished):
+    if IS_WINDOWS:
+        print_page_to_pdf_with_webview2(window, target, finished)
+        return
+    import linux_print
+    linux_print.run_on_gui_thread(lambda: print_page_to_pdf_with_qt(window, target, finished))
+
+
+def print_page_to_pdf_with_webview2(window, target, finished):
+    from System import Action, Boolean, Func, Type
+    from System.Threading.Tasks import Task
+
+    def report(task):
+        finished(None if not task.IsFaulted and task.Result else PDF_NOT_CREATED)
+
+    def start():
+        core = window.native.browser.webview.CoreWebView2
+        settings = core.Environment.CreatePrintSettings()
+        settings.PageWidth, settings.PageHeight = A4_INCHES
+        settings.MarginTop = settings.MarginBottom = settings.MarginLeft = settings.MarginRight = 0
+        settings.ShouldPrintBackgrounds = True
+        settings.ShouldPrintHeaderAndFooter = False
+        core.PrintToPdfAsync(str(target), settings).ContinueWith(Action[Task[Boolean]](report))
+
+    window.native.Invoke(Func[Type](start))
+
+
+def print_page_to_pdf_with_qt(window, target, finished):
+    from qtpy.QtCore import QMarginsF
+    from qtpy.QtGui import QPageLayout, QPageSize
+
+    page = window.native.webview.page()
+
+    def report(path, success):
+        page.pdfPrintingFinished.disconnect(report)
+        finished(None if success else PDF_NOT_CREATED)
+
+    page.pdfPrintingFinished.connect(report)
+    page.printToPdf(str(target), QPageLayout(QPageSize(QPageSize.PageSizeId.A4), QPageLayout.Orientation.Portrait, QMarginsF()))
+
+
 def show_print_preview_or_open(path, window):
     import linux_print
     try:
@@ -211,6 +256,21 @@ class Bridge:
         target.write_text(contents.get(target.suffix.lstrip(".").lower(), request["content"]), encoding="utf-8")
         window.evaluate_js(f"window.zfoDataSaved && zfoDataSaved({json.dumps(str(target))})")
 
+    def _save_pdf_from_dialog(self, window, request):
+        target = self._ask_for_save_target(window, request.get("folder") or "", request["name"], ("PDF (*.pdf)",))
+        if target is None:
+            return
+        if target.suffix.lower() != ".pdf":
+            target = target.with_name(f"{target.name}.pdf")
+
+        def report(error):
+            if error is None:
+                window.evaluate_js(f"window.zfoPdfSaved && zfoPdfSaved({json.dumps(str(target))})")
+            else:
+                window.evaluate_js(f"window.zfoPdfFailed && zfoPdfFailed({json.dumps(error)})")
+
+        print_page_to_pdf(window, target, report)
+
     def _save_attachments(self, window, request):
         files = request.get("files")
         if not isinstance(files, list) or not files or not all(
@@ -265,6 +325,8 @@ class Bridge:
             open_with_system(link)
         elif action == "saveFile":
             self._save_file_from_dialog(window, msg)
+        elif action == "savePdf":
+            self._save_pdf_from_dialog(window, msg)
         elif action == "saveAttachment":
             self._save_attachments(window, msg)
         elif action == "installUpdate":
@@ -448,6 +510,7 @@ class DesktopApp:
                 page_action("Podepsat a uložit… (Ctrl+Shift+S)", "save"),
                 MenuSeparator(),
                 page_action("Tisk… (Ctrl+P)", "print"),
+                page_action("Uložit jako PDF…", "save-pdf"),
             ]),
             Menu("Formulář", [
                 page_action("Přepočítat hodnoty (F9)", "recalc"),

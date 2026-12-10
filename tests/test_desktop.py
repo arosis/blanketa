@@ -116,6 +116,49 @@ class DesktopDataFileDialog(unittest.TestCase):
         self.assertEqual(self.saved_file("data"), {"data.xfdf": "XFDF"})
 
 
+class DesktopPdfSaving(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.window = mock.Mock()
+        printing = mock.patch.object(desktop, "print_page_to_pdf")
+        self.print_page_to_pdf = printing.start()
+        self.addCleanup(printing.stop)
+
+    def save(self, *chosen):
+        self.window.create_file_dialog.side_effect = list(chosen)
+        desktop.Bridge(mock.Mock(), mock.Mock())._save_pdf_from_dialog(self.window, {"name": "zadost.pdf", "folder": str(self.folder)})
+
+    def finish(self, error):
+        self.print_page_to_pdf.call_args.args[2](error)
+        return self.window.evaluate_js.call_args.args[0]
+
+    def test_saving_pdf_asks_where_and_reports_the_saved_file(self):
+        self.save(str(self.folder / "zadost.pdf"))
+        dialog = self.window.create_file_dialog.call_args.kwargs
+        self.assertEqual((dialog["save_filename"], dialog["directory"], dialog["file_types"]),
+                         ("zadost.pdf", str(self.folder), ("PDF (*.pdf)",)))
+        self.assertEqual(self.print_page_to_pdf.call_args.args[:2], (self.window, self.folder / "zadost.pdf"))
+        self.assertEqual(self.finish(None), f"window.zfoPdfSaved && zfoPdfSaved({json.dumps(str(self.folder / 'zadost.pdf'))})")
+
+    def test_cancelled_pdf_dialog_does_nothing(self):
+        self.save(None)
+        self.print_page_to_pdf.assert_not_called()
+        self.window.evaluate_js.assert_not_called()
+
+    def test_failed_pdf_is_reported_on_the_page(self):
+        self.save(str(self.folder / "zadost.pdf"))
+        self.assertEqual(self.finish("Disk je plný."), 'window.zfoPdfFailed && zfoPdfFailed("Disk je pln\\u00fd.")')
+
+    def test_pdf_name_without_extension_gets_it(self):
+        self.save(str(self.folder / "zadost"))
+        self.assertEqual(self.print_page_to_pdf.call_args.args[1], self.folder / "zadost.pdf")
+
+    def test_menu_offers_saving_as_pdf(self):
+        self.assertIn('page_action("Uložit jako PDF…", "save-pdf")', (ROOT / "desktop.py").read_text(encoding="utf-8"))
+
+
 class DesktopAttachmentSaving(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
