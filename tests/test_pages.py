@@ -9,6 +9,62 @@ import desktop
 
 
 @needs_node
+class SavingAsPdf(unittest.TestCase):
+    """Runs the saving of ui/shell.js: the host makes the PDF, a page without a host prints."""
+    SCRIPT = """
+    const window = globalThis, calls = [];
+    const queue = Promise.resolve(), FILE = 'zadost.zfo', pageData = {folder: '/formulare'};
+    const print = () => calls.push('print');
+    const native = process.argv[1] === 'host' ? {postMessage: message => calls.push(message)} : null;
+    %s
+    savePdf(...JSON.parse(process.argv[2])).then(() => console.log(JSON.stringify(calls)));
+    """
+
+    def saved(self, host, *args):
+        function = re.search(r"const savePdf = .*?\n  \};", ui_source("shell.js"), re.S).group(0)
+        return json.loads(run_in_node(self.SCRIPT % function, host, json.dumps(args)))
+
+    def test_the_host_saves_the_pdf_named_after_the_form_into_its_folder(self):
+        self.assertEqual(self.saved("host"), [{"action": "savePdf", "name": "zadost.pdf", "folder": "/formulare"}])
+
+    def test_the_name_the_form_script_gives_wins(self):
+        self.assertEqual(self.saved("host", "Zadost_nepodepsany.pdf")[0]["name"], "Zadost_nepodepsany.pdf")
+
+    def test_a_page_without_a_host_prints(self):
+        self.assertEqual(self.saved("none"), ["print"])
+
+    def test_the_menu_and_the_form_script_reach_the_saving(self):
+        page = ui_source("shell.js")
+        self.assertIn("'save-pdf': () => savePdf()", page)
+        self.assertIn("if (result.savePdf) savePdf(result.savePdf.name);", page)
+
+    def test_the_save_button_offers_saving_as_pdf(self):
+        save_menu = re.search(r'data-menu-list="save".*?</div>', ui_source("shell.html"), re.S).group(0)
+        self.assertIn('<button data-action="save-pdf">Uložit jako PDF…</button>', save_menu)
+
+
+@needs_node
+class PdfFailure(unittest.TestCase):
+    """Runs the failure report of ui/shell.js: the host gives a reason only when it knows one."""
+    SCRIPT = """
+    const window = globalThis;
+    const setStatus = text => console.log(JSON.stringify(text));
+    %s
+    zfoPdfFailed(...JSON.parse(process.argv[1]));
+    """
+
+    def status(self, *args):
+        line = re.search(r"window\.zfoPdfFailed = .*?;\n", ui_source("shell.js")).group(0)
+        return json.loads(run_in_node(self.SCRIPT % line, json.dumps(args)))
+
+    def test_a_failure_without_a_reason_says_it_once(self):
+        self.assertEqual(self.status(), "PDF se nepodařilo uložit.")
+
+    def test_a_failure_with_a_reason_names_it(self):
+        self.assertEqual(self.status("Disk je plný."), "PDF se nepodařilo uložit: Disk je plný.")
+
+
+@needs_node
 class SignatureReplacementNotice(unittest.TestCase):
     """Runs the button answers of ui/shell.html: a change of the data shows that the data signature will be replaced."""
     SCRIPT = """

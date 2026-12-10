@@ -76,7 +76,6 @@ ARES_REGISTERS = {register: f"https://ares.gov.cz/ekonomicke-subjekty-v-be/rest/
 ARES_SUBJECT_URL = re.compile(r"https://ares\.gov\.cz/ekonomicke-subjekty-v-be/rest/(ekonomicke-subjekty(?:-res)?)/([0-9]{8})")
 CLOSED_ARES_URL = re.compile(r"https?://wwwinfo\.mfcr\.cz/cgi-bin/ares/.*", re.S)
 INCOMPLETE_CHECK_NOTICE = "Některou podmínku formuláře Blanketa neumí vyhodnotit, kontrola formuláře proto není úplná."
-PDF_FROM_PRINT_NOTICE = "Formulář chtěl uložit PDF. V\u00a0dialogu tisku zvolte uložení do PDF."
 CLOSED_ARES_NOTICE = "Formulář se ptá staré služby ARES, která už nefunguje. Údaje firmy vyplňte ručně."
 HTTP_OK = 200
 MPSV_WEB = "https://mpsv.gov.cz/"
@@ -242,6 +241,7 @@ class FormActionHost:
     self.file_to_save = None
     self.closes_window = False
     self.prints_form = False
+    self.pdf_to_save = None
     self.document_to_open = None
     self.is_started_by_button = is_started_by_button
     self.uploaded_file = uploaded_file
@@ -647,11 +647,11 @@ class FormActionHost:
     self.prints_form = True
 
   def save_printed_form(self, name):
+    self._only_after_a_button("uložení PDF")
     if not PRINTED_FORM_NAME.fullmatch(name):
       raise js602.Unsupported("SaveData")
-    self.print_form()
-    if PDF_FROM_PRINT_NOTICE not in self.notices:
-      self.notices.append(PDF_FROM_PRINT_NOTICE)
+    if self.pdf_to_save is None:
+      self.pdf_to_save = name
 
   def close_window(self):
     self._only_after_a_button("zavření okna")
@@ -663,7 +663,7 @@ class FormActionHost:
 
   def show_message(self, text, title, flags):
     if int(flags) & int(js602.MB_YESNO):
-      if self.prints_form:  # MPSV forms ask before each further page of their PDF; the print dialog shows the whole form once
+      if self.prints_form or self.pdf_to_save is not None:  # MPSV forms ask before each further page of their PDF; Blanketa makes the whole form at once
         return js602.IDNO
       self.questions += 1
       if self.questions > MAX_QUESTIONS_PER_RUN:
@@ -763,7 +763,9 @@ def _result_of_finished_run(document, host, values_before, data_before):
     result["save"] = host.file_to_save
   if host.document_to_open is not None:
     result["open"] = {"url": host.document_to_open, "question": _question_before_opening(host.document_to_open)}
-  if host.prints_form:
+  if host.pdf_to_save is not None:
+    result["savePdf"] = {"name": host.pdf_to_save}
+  elif host.prints_form:
     result["print"] = True
   if host.closes_window:
     result["close"] = True
