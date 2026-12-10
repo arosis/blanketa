@@ -750,6 +750,7 @@
     if (result.navigate) offerNavigation();
     if (result.open) offerDocument(result.open);
     if (result.print) print();
+    if (result.savePdf) savePdf(result.savePdf.name);
     if (result.close) closeWindow();
     queue.then(() => {
       if (result.problems?.length) showCheck(result.problems, result.scripts ?? []);
@@ -943,6 +944,11 @@
     }
   };
   window.zfoPrinted = () => document.body.classList.remove('zfo-print-fields');
+  const savePdf = async (name = `${FILE.replace(/\.[^.]*$/, '') || 'formular'}.pdf`) => {
+    await queue;
+    if (native) native.postMessage({action: 'savePdf', name, folder: pageData.folder});
+    else print();
+  };
 
   const savedStatus = (verb, path) => {
     const reveal = native ? ` <a data-reveal>${window.zfoIsMac ? 'Zobrazit ve Finderu' : 'Zobrazit ve složce'}</a>` : '';
@@ -969,6 +975,8 @@
     saveXml(data.name, data.folder, data.xml);
   };
   window.zfoDataSaved = path => savedStatus('Data uložena do', path);
+  window.zfoPdfSaved = path => savedStatus('PDF uloženo do', path);
+  window.zfoPdfFailed = message => setStatus(`PDF se nepodařilo uložit: ${message}`);
   const importData = () => chooseFile('.xml,text/xml,application/xml', async file => {
     const response = await fetch('/import-data?s=' + SESSION, {method: 'POST', body: await file.text()});
     if (!response.ok) { setStatus('Import se nepodařil: ' + await response.text()); return; }
@@ -1194,6 +1202,7 @@
     panel: () => togglePanel('panel'),
     help: () => togglePanel('help'),
     print,
+    'save-pdf': () => savePdf(),
     check: runCheck,
     'import-data': importData,
     'export-data': exportData,
