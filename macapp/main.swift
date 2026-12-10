@@ -89,6 +89,7 @@ final class FormWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUI
     var formServerPort: Int?
     var pendingAction: String?
     private var serverStopRequested = false
+    private var pdfBeingSaved: URL?
 
     init(file: URL?, kind: WindowKind = .document) {
         self.file = file
@@ -216,6 +217,8 @@ final class FormWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUI
                 saveFile(name: name, folder: body["folder"] as? String, content: content,
                          contentsByExtension: body["contents"] as? [String: String] ?? [:])
             }
+        case "savePdf":
+            if let name = body["name"] as? String { savePdf(name: name, folder: body["folder"] as? String) }
         case "saveAttachment":
             if let files = AttachmentRequest.files(body["files"]) {
                 let intoFolder = body["folder"] as? Bool ?? false
@@ -322,6 +325,42 @@ final class FormWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUI
         operation.view?.frame = webView.bounds
         operation.jobTitle = window.title
         operation.runModal(for: window, delegate: self, didRun: #selector(pagePrintDidFinish(_:success:contextInfo:)), contextInfo: nil)
+    }
+
+    private func savePdf(name: String, folder: String?) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = name
+        panel.allowedContentTypes = [.pdf]
+        if let folder { panel.directoryURL = URL(fileURLWithPath: folder, isDirectory: true) }
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let url = panel.url, let self else { return }
+            self.writePagePdf(to: url)
+        }
+    }
+
+    private func writePagePdf(to url: URL) {
+        let info = NSPrintInfo.shared.copy() as! NSPrintInfo
+        info.paperSize = NSSize(width: 595.28, height: 841.89)
+        info.topMargin = 0; info.bottomMargin = 0; info.leftMargin = 0; info.rightMargin = 0
+        info.horizontalPagination = .fit
+        info.isVerticallyCentered = false
+        info.jobDisposition = .save
+        info.dictionary()[NSPrintInfo.AttributeKey.jobSavingURL] = url
+        let operation = webView.printOperation(with: info)
+        operation.showsPrintPanel = false
+        operation.showsProgressPanel = false
+        operation.view?.frame = webView.bounds
+        operation.jobTitle = window.title
+        pdfBeingSaved = url
+        operation.runModal(for: window, delegate: self, didRun: #selector(pdfSaveDidFinish(_:success:contextInfo:)), contextInfo: nil)
+    }
+
+    @objc private func pdfSaveDidFinish(_ operation: NSPrintOperation, success: Bool, contextInfo: UnsafeMutableRawPointer?) {
+        guard let url = pdfBeingSaved else { return }
+        pdfBeingSaved = nil
+        let saved = success && FileManager.default.fileExists(atPath: url.path)
+        let argument = String(data: try! JSONEncoder().encode(saved ? url.path : "PDF se nevytvořilo."), encoding: .utf8)!
+        webView.evaluateJavaScript(saved ? "window.zfoPdfSaved && zfoPdfSaved(\(argument))" : "window.zfoPdfFailed && zfoPdfFailed(\(argument))")
     }
 
     private func printPdfFile(_ url: URL) {
@@ -571,6 +610,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             formItem("Podepsat a uložit…", "save", "s", [.command, .shift]),
             .separator(),
             formItem("Tisk…", "print", "p"),
+            formItem("Uložit jako PDF…", "save-pdf"),
             .separator(),
             NSMenuItem(title: "Zavřít", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"),
         ])
