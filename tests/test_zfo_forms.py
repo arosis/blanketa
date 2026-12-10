@@ -323,36 +323,57 @@ class PlainFoForms(unittest.TestCase):
 class OpeningForms(unittest.TestCase):
     """Most of the time goes in the page, which no test here can run; these guard the engine's part and the page's fixes."""
     SECTIONS = 50
+    FEW_SECTIONS = 10
+    TIMED_OPENINGS = 3
 
     @classmethod
     def setUpClass(cls):
+        cls.folder = tempfile.TemporaryDirectory()
+        app.FORMS["many-sections"] = cls.form_with_sections(cls.SECTIONS)
+        app.FORMS["few-sections"] = cls.form_with_sections(cls.FEW_SECTIONS)
+
+    @classmethod
+    def form_with_sections(cls, count):
         with zipfile.ZipFile(ROOT / "samples/dva-ucastnici/form.zfo") as source:
             parts = [(item, source.read(item.filename)) for item in source.infolist()]
         doc = etree.fromstring(next(data for item, data in parts if item.filename == "form.fo"), etree.XMLParser(huge_tree=True))
         sections = doc.xpath("//dsig:Object[not(@Id)]//*[local-name()='opak1']", namespaces={"dsig": app.DS})
-        for _ in range(cls.SECTIONS - len(sections)):
+        for _ in range(count - len(sections)):
             sections[-1].addnext(copy.deepcopy(sections[0]))
-        cls.folder = tempfile.TemporaryDirectory()
-        path = Path(cls.folder.name) / "form.zfo"
+        path = Path(cls.folder.name) / f"form-{count}.zfo"
         with zipfile.ZipFile(path, "w") as out:
             for item, data in parts:
                 out.writestr(item, etree.tostring(doc) if item.filename == "form.fo" else data)
-        app.FORMS["many-sections"] = path
+        return path
 
     @classmethod
     def tearDownClass(cls):
-        del app.FORMS["many-sections"]
+        del app.FORMS["many-sections"], app.FORMS["few-sections"]
         cls.folder.cleanup()
 
-    def test_engine_answers_quickly_with_many_sections(self):
-        started = time.monotonic()
-        page = app.render_zfo_page("many-sections")
+    def open_in_engine(self, form):
+        page = app.render_zfo_page(form)
         session = app.SESSIONS[page_data(page)["session"]]
         for message in ("document.ready", "init_rep_sections", "get_readonly_binds", "get_selected_listboxes",
                         "get_multiswitch_list", "get_repeatable"):
             answer = app.engine.handle(session["doc"], message, "")
-        # The engine's share only, usually about two seconds; generous for a loaded CI runner.
-        self.assertLess(time.monotonic() - started, 20)
+        return answer
+
+    def fastest_opening(self, form):
+        durations = []
+        for _ in range(self.TIMED_OPENINGS):
+            started = time.monotonic()
+            self.open_in_engine(form)
+            durations.append(time.monotonic() - started)
+        return min(durations)
+
+    def test_engine_answers_quickly_with_many_sections(self):
+        # Against the same form with fewer sections on the same machine, so a slow CI runner slows both alike.
+        few, many = self.fastest_opening("few-sections"), self.fastest_opening("many-sections")
+        self.assertLess(many / few, self.SECTIONS / self.FEW_SECTIONS, "the engine slows down faster than sections are added")
+
+    def test_engine_lists_every_section(self):
+        answer = self.open_in_engine("many-sections")
         self.assertEqual(answer[0]["data"].count('"o1_porad_cislo"'), self.SECTIONS)
 
     def test_form_is_not_painted_before_the_shell_styles_it(self):
