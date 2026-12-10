@@ -79,16 +79,22 @@ def print_page_to_pdf_with_webview2(window, target, finished):
     from System.Threading.Tasks import Task
 
     def report(task):
-        finished(None if not task.IsFaulted and task.Result else PDF_NOT_CREATED)
+        try:
+            finished(None if task.Result else PDF_NOT_CREATED)
+        except Exception:
+            finished(PDF_NOT_CREATED)
 
     def start():
-        core = window.native.browser.webview.CoreWebView2
-        settings = core.Environment.CreatePrintSettings()
-        settings.PageWidth, settings.PageHeight = A4_INCHES
-        settings.MarginTop = settings.MarginBottom = settings.MarginLeft = settings.MarginRight = 0
-        settings.ShouldPrintBackgrounds = True
-        settings.ShouldPrintHeaderAndFooter = False
-        core.PrintToPdfAsync(str(target), settings).ContinueWith(Action[Task[Boolean]](report))
+        try:
+            core = window.native.browser.webview.CoreWebView2
+            settings = core.Environment.CreatePrintSettings()
+            settings.PageWidth, settings.PageHeight = A4_INCHES
+            settings.MarginTop = settings.MarginBottom = settings.MarginLeft = settings.MarginRight = 0
+            settings.ShouldPrintBackgrounds = True
+            settings.ShouldPrintHeaderAndFooter = False
+            core.PrintToPdfAsync(str(target), settings).ContinueWith(Action[Task[Boolean]](report))
+        except Exception:
+            finished(PDF_NOT_CREATED)
 
     window.native.Invoke(Func[Type](start))
 
@@ -100,11 +106,17 @@ def print_page_to_pdf_with_qt(window, target, finished):
     page = window.native.webview.page()
 
     def report(path, success):
+        if path != str(target):
+            return
         page.pdfPrintingFinished.disconnect(report)
         finished(None if success else PDF_NOT_CREATED)
 
     page.pdfPrintingFinished.connect(report)
-    page.printToPdf(str(target), QPageLayout(QPageSize(QPageSize.PageSizeId.A4), QPageLayout.Orientation.Portrait, QMarginsF()))
+    try:
+        page.printToPdf(str(target), QPageLayout(QPageSize(QPageSize.PageSizeId.A4), QPageLayout.Orientation.Portrait, QMarginsF()))
+    except Exception:
+        page.pdfPrintingFinished.disconnect(report)
+        finished(PDF_NOT_CREATED)
 
 
 def show_print_preview_or_open(path, window):
@@ -257,11 +269,17 @@ class Bridge:
         window.evaluate_js(f"window.zfoDataSaved && zfoDataSaved({json.dumps(str(target))})")
 
     def _save_pdf_from_dialog(self, window, request):
-        target = self._ask_for_save_target(window, request.get("folder") or "", request["name"], ("PDF (*.pdf)",))
+        folder, name = request.get("folder") or "", request["name"]
+        while (target := self._ask_for_save_target(window, folder, name, ("PDF (*.pdf)",))) is not None:
+            if target.suffix.lower() == ".pdf":
+                break
+            completed = target.with_name(f"{target.name}.pdf")
+            if not completed.exists():
+                target = completed
+                break
+            folder, name = str(completed.parent), completed.name
         if target is None:
             return
-        if target.suffix.lower() != ".pdf":
-            target = target.with_name(f"{target.name}.pdf")
 
         def report(error):
             if error is None:
@@ -269,7 +287,14 @@ class Bridge:
             else:
                 window.evaluate_js(f"window.zfoPdfFailed && zfoPdfFailed({json.dumps(error)})")
 
-        print_page_to_pdf(window, target, report)
+        def report_off_the_gui_thread(error):
+            # Qt's evaluate_js waits for an answer that the GUI thread itself has to deliver.
+            threading.Thread(target=report, args=(error,), daemon=True).start()
+
+        try:
+            print_page_to_pdf(window, target, report_off_the_gui_thread)
+        except Exception:
+            report_off_the_gui_thread(PDF_NOT_CREATED)
 
     def _save_attachments(self, window, request):
         files = request.get("files")

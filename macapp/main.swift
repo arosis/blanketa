@@ -90,6 +90,7 @@ final class FormWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUI
     var pendingAction: String?
     private var serverStopRequested = false
     private var pdfBeingSaved: URL?
+    private var isSavingPdf = false
 
     init(file: URL?, kind: WindowKind = .document) {
         self.file = file
@@ -328,12 +329,15 @@ final class FormWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUI
     }
 
     private func savePdf(name: String, folder: String?) {
+        guard !isSavingPdf else { return }
+        isSavingPdf = true
         let panel = NSSavePanel()
         panel.nameFieldStringValue = name
         panel.allowedContentTypes = [.pdf]
         if let folder { panel.directoryURL = URL(fileURLWithPath: folder, isDirectory: true) }
         panel.beginSheetModal(for: window) { [weak self] response in
-            guard response == .OK, let url = panel.url, let self else { return }
+            guard let self else { return }
+            guard response == .OK, let url = panel.url else { self.isSavingPdf = false; return }
             self.writePagePdf(to: url)
         }
     }
@@ -356,6 +360,7 @@ final class FormWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUI
     }
 
     @objc private func pdfSaveDidFinish(_ operation: NSPrintOperation, success: Bool, contextInfo: UnsafeMutableRawPointer?) {
+        isSavingPdf = false
         guard let url = pdfBeingSaved else { return }
         pdfBeingSaved = nil
         let saved = success && FileManager.default.fileExists(atPath: url.path)

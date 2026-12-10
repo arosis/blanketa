@@ -130,9 +130,34 @@ class DesktopPdfSaving(unittest.TestCase):
         self.window.create_file_dialog.side_effect = list(chosen)
         desktop.Bridge(mock.Mock(), mock.Mock())._save_pdf_from_dialog(self.window, {"name": "zadost.pdf", "folder": str(self.folder)})
 
+    def page_call(self):
+        reported = threading.Event()
+        self.window.evaluate_js.side_effect = lambda script: setattr(self, "reporting_thread", threading.current_thread()) or reported.set()
+        return reported
+
     def finish(self, error):
+        reported = self.page_call()
         self.print_page_to_pdf.call_args.args[2](error)
+        self.assertTrue(reported.wait(5))
         return self.window.evaluate_js.call_args.args[0]
+
+    def test_pdf_result_reaches_the_page_from_another_thread(self):
+        self.save(str(self.folder / "zadost.pdf"))
+        self.finish(None)
+        self.assertIsNot(self.reporting_thread, threading.current_thread())
+
+    def test_pdf_that_fails_to_start_is_reported_on_the_page(self):
+        self.print_page_to_pdf.side_effect = RuntimeError("WebView2")
+        reported = self.page_call()
+        self.save(str(self.folder / "zadost.pdf"))
+        self.assertTrue(reported.wait(5))
+        self.assertIn("zfoPdfFailed", self.window.evaluate_js.call_args.args[0])
+
+    def test_name_without_extension_asks_again_before_replacing_an_existing_pdf(self):
+        (self.folder / "zadost.pdf").write_bytes(b"%PDF old")
+        self.save(str(self.folder / "zadost"), None)
+        self.assertEqual(self.window.create_file_dialog.call_args.kwargs["save_filename"], "zadost.pdf")
+        self.print_page_to_pdf.assert_not_called()
 
     def test_saving_pdf_asks_where_and_reports_the_saved_file(self):
         self.save(str(self.folder / "zadost.pdf"))
