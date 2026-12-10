@@ -146,7 +146,7 @@ Totéž platí pro `Blanketa.exe` z přenosné verze. Když tlačítko „Přes
   - uživatelská tlačítka formuláře.
 - Uložit bez podpisu a Podepsat a uložit.
 - Další funkce:
-  - tisk (i do PDF), tisk jen vyplněných hodnot;
+  - tisk, tisk jen vyplněných hodnot, uložení jako PDF (A4, jak formulář vypadá na obrazovce);
   - přepočítat a zkontrolovat formulář;
   - najít;
   - obnovit výchozí hodnoty pole nebo celého formuláře;
