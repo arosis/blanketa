@@ -972,6 +972,12 @@ def exit_when_parent_changes():
     os._exit(0)
 
 
+class FormServer(ThreadingHTTPServer):
+    # A page opens a connection for each of its files at once. Windows refuses connections beyond the listen queue
+    # instead of letting them wait, and a page without bridge.js or shell.js stays half working.
+    request_queue_size = 128
+
+
 def exit_together_with_host_app():
     if os.environ.get("ZFO_WATCH_STDIN"):
         exit_when_stdin_closes()
@@ -1007,7 +1013,7 @@ def main(args):
     else:
         FORMS.update({path.parent.name: path for path in sorted((ROOT / "samples").glob("*/form.zfo"))})
         FORMS.update({path.stem: path for path in sorted((ROOT / "samples-pdf").glob("*.pdf"))})
-    server = ThreadingHTTPServer(("127.0.0.1", int(args[0]) if args else 8602), Handler)
+    server = FormServer(("127.0.0.1", int(args[0]) if args else 8602), Handler)
     if sys.stdout:
         print(f"PORT {server.server_address[1]}", flush=True)
     server.serve_forever()

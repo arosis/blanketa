@@ -148,9 +148,13 @@ jobs:
         shell: powershell
         timeout-minutes: 10
         run: tools\try-attachments-on-windows.ps1 -App dist\Blanketa\Blanketa.exe -Form samples\skripty\prilohy.zfo -Results dist
+      - name: Keep the log of the form server
+        if: always()
+        shell: pwsh
+        run: Copy-Item "$env:APPDATA\Blanketa\server.log" dist\windows-server.log -ErrorAction SilentlyContinue
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
-        with: {name: windows-screenshot, path: "dist/windows-*.png\ndist/serve-*.txt", if-no-files-found: ignore}
+        with: {name: windows-screenshot, path: "dist/windows-*.png\ndist/windows-server.log\ndist/serve-*.txt", if-no-files-found: ignore}
 
   linux:
     name: Package for Linux
