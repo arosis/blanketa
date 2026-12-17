@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 import plistlib
+import socket
 import sys
 import tempfile
 import threading
@@ -532,3 +533,22 @@ class ServerLog(unittest.TestCase):
         self.assertIn('server.standardError = log', main)
         self.assertIn('ConfigFolder.appendingHandle(to: "server.log")', main)
         self.assertIn('certstore.config_dir() / "server.log"', (ROOT / "desktop.py").read_text(encoding="utf-8"))
+
+
+class FormServerConnections(unittest.TestCase):
+    CONNECTIONS_OF_A_PAGE_AND_ITS_FILES = 30
+
+    def test_takes_every_connection_a_page_opens_at_once_while_busy(self):
+        server = app.FormServer(("127.0.0.1", 0), app.Handler)
+        self.addCleanup(server.server_close)
+        connections = [socket.create_connection(server.server_address, timeout=1)
+                       for _ in range(self.CONNECTIONS_OF_A_PAGE_AND_ITS_FILES)]
+        for connection in connections:
+            connection.close()
+
+    def test_every_window_is_served_by_it(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(app, "ROOT", Path(root)), \
+                mock.patch.dict(app.FORMS, clear=True), mock.patch.object(app, "FormServer") as server:
+            app.main(["0"])
+        server.assert_called_once_with(("127.0.0.1", 0), app.Handler)
+        server.return_value.serve_forever.assert_called_once_with()

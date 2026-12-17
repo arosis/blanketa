@@ -1204,7 +1204,7 @@ class InstallUpdateMode(unittest.TestCase):
 
     def test_install_update_mode_of_the_server(self):
         with mock.patch.object(update_install, "start_pending_install", return_value=True) as started, \
-                mock.patch.object(app, "ThreadingHTTPServer") as server:
+                mock.patch.object(app, "FormServer") as server:
             app.main(["--install-update", "123", "--relaunch", "/doklady/a.zfo", "/doklady/b.pdf"])
             started.assert_called_once_with(123, True, ["/doklady/a.zfo", "/doklady/b.pdf"])
             started.reset_mock()
