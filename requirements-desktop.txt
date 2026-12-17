@@ -770,9 +770,9 @@ frozenlist==1.8.0 \
     #   -c requirements.txt
     #   aiohttp
     #   aiosignal
-idna==3.21 \
-    --hash=sha256:13c8b14853c5c336eaab526f3390817e9c8fcd8fa175abdd1a7480a5c94f99cb \
-    --hash=sha256:387ab0bbea1ee7a196ea5b24eb007bad0242cc3127fe96713939942bc9e720d7
+idna==3.22 \
+    --hash=sha256:136575f565152762663bf6bd8c7f11b78fc2e31c9b7bc2305c5a7bc61b7788ed \
+    --hash=sha256:31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4
     # via
     #   -c requirements.txt
     #   yarl
@@ -1372,9 +1372,9 @@ pyhanko==0.38.2 \
     # via
     #   -c requirements.txt
     #   -r deps/runtime.in
-pyhanko-certvalidator==0.33.0 \
-    --hash=sha256:72d3b830c0427a7aae45873ba7b4e34cb86caed451eff9dfb4394a69e93bb169 \
-    --hash=sha256:a4c3309f99c77cdcad24532f75340bd8cc8b108aa8992b8102d44f250ebd449c
+pyhanko-certvalidator==0.33.1 \
+    --hash=sha256:25e40350a8a1d00ccc634038f243e894735009d9a8b0ad1d83e48db877799631 \
+    --hash=sha256:b393848acd48e4727b4a8cd3fdc168afcea169b5d3b13781947034de0fac848e
     # via
     #   -c requirements.txt
     #   -r deps/runtime.in
@@ -1395,9 +1395,9 @@ pyinstaller==6.22.3 \
     # via
     #   -c requirements.txt
     #   -r deps/runtime.in
-pyinstaller-hooks-contrib==2026.10 \
-    --hash=sha256:7e906c659522e592a1680f30f709ffb6333277141a695926aa7190592205c5e3 \
-    --hash=sha256:dfc3cde20a7ce6c92e803016e66eed4b7050467e2c5f886a3745d89b258c6d6d
+pyinstaller-hooks-contrib==2026.11 \
+    --hash=sha256:20709535dc4e30d19b1767097ce622f40e12c3112b88d084a1289d01f1183f1b \
+    --hash=sha256:f7e95f6fccc8a7120464fb3cd2bcaad8e89009665290cedb1e72231fc0314de8
     # via
     #   -c requirements.txt
     #   pyinstaller
@@ -1471,9 +1471,9 @@ pyobjc-framework-webkit==13.1 ; sys_platform == 'darwin' \
     --hash=sha256:c3a013c9fc1062c82580b08775f6ad021471f75405793db7716d30d910ad9b3a \
     --hash=sha256:fbdfabc8309a232640bf59bde4cd924eb6153cf25e1bf188512fc6176c69eef2
     # via pywebview
-pypdf==7.2.0 \
-    --hash=sha256:5edb9b033dd55cecead9303370e6854c1a3b979669bde1c46024cde0228405b1 \
-    --hash=sha256:b2c637b6f0be3def1f762fd8be20118736bafdffc75badab80db003d7a9ed110
+pypdf==7.3.1 \
+    --hash=sha256:2068a8b29c28e498eb1c1fe531c53ef8f9be323252cb42fb9b3d1d3190ea91c3 \
+    --hash=sha256:b4ff1c72c540a8491e7bab197e34eb4f21db5d92e4c962a66b1cf4abf336e234
     # via
     #   -c requirements.txt
     #   -r deps/runtime.in
@@ -1696,9 +1696,9 @@ uharfbuzz==0.57.0 \
     # via
     #   -c requirements.txt
     #   pyhanko
-uritools==7.0.1 \
-    --hash=sha256:68ef533cebb6b5b6a79cc94c9e8c06d7521e3fe60a11f6689ec51795f25b4617 \
-    --hash=sha256:abf09f899b925fad05407d7f39061318c6be62cce065db727a024daadf96eebf
+uritools==7.0.3 \
+    --hash=sha256:4b3583376a3c050028ff618130f6d9aa5a4a53326a0642c9c1dad851dd82bfb4 \
+    --hash=sha256:d65981a3fd2e18972a67324834d7e8a013d5998835210b9d06355d6f987f58ce
     # via
     #   -c requirements.txt
     #   pyhanko-certvalidator
