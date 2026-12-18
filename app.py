@@ -551,23 +551,38 @@ def prepare_submission(session, folder, keep_signed, with_pdf):
     folder = folder_the_host_chose(folder)
     if not folder.is_absolute() or not folder.is_dir():
         raise ValueError("Složka pro podání neexistuje.")
-    name, info = session["name"], submission_info(session)
+    with LOCK:
+        target, saved_in_place = save_submission_form(session, folder, keep_signed)
+        FORMS[session["name"]] = target
+        session.pop("signed_file", None)
+        signatures = zfo_signatures(zfo_verify.read_form_fo(target))
+    saved = folder / target.name if saved_in_place else target
+    if not with_pdf:
+        pdf = None
+    elif saved_in_place:
+        pdf = saved.with_suffix(".pdf")
+    else:
+        pdf = file_names.free_target(folder, f"{target.stem}.pdf")
+    return {"saved": str(saved), "pdf": str(pdf) if pdf else None, "signatures": signatures}
+
+
+def save_submission_form(session, folder, keep_signed):
+    name = session["name"]
     signed = session.get("signed_file") or form_path(name)
     keeps_signed_file = keep_signed and signed.is_file() and signed_by_the_user(signed)
     is_folder_of_the_form = folder.resolve() == form_path(name).parent.resolve()
     if keeps_signed_file and is_folder_of_the_form and signed.parent.resolve() == folder.resolve():
-        target = signed
-    elif keeps_signed_file:
+        return signed, True
+    if keeps_signed_file:
         target = file_names.free_target(folder, signed.name)
         target.write_bytes(signed.read_bytes())
-    else:
-        target = form_path(name) if is_folder_of_the_form else file_names.free_target(folder, info["zfo"])
-        write_form(name, filled_form(session), target)
-    FORMS[name] = target
-    session.pop("signed_file", None)
-    pdf = file_names.free_target(folder, f"{target.stem}.pdf") if with_pdf else None
-    return {"saved": str(target), "pdf": str(pdf) if pdf else None,
-            "signatures": zfo_signatures(zfo_verify.read_form_fo(target))}
+        return target, False
+    if is_folder_of_the_form:
+        write_form(name, filled_form(session), form_path(name))
+        return form_path(name), True
+    target = file_names.free_target(folder, submission_info(session)["zfo"])
+    write_form(name, filled_form(session), target)
+    return target, False
 
 
 def export_data(session):
@@ -996,6 +1011,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._check_addresses(session)
         if url.path == "/settings":
             return self._store_settings(body)
+        if url.path == "/prepare-submission" and "doc" in session:  # outside the lock: it waits for the host's folder
+            return self._prepare_submission(session, body)
         with LOCK:
             if url.path == "/ipc":
                 return self._answer_engine_message(session, body)
@@ -1003,8 +1020,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self._save_zfo(session, url.query, body)
             if url.path == "/submission" and "doc" in session:
                 return self._send_json(submission_info(session))
-            if url.path == "/prepare-submission" and "doc" in session:
-                return self._prepare_submission(session, body)
             if url.path == "/file-of-field" and "doc" in session:
                 return self._prepare_file_of_field(session, body)
             if url.path in ("/pdf-save", "/pdf-print"):

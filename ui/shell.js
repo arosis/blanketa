@@ -990,7 +990,10 @@
     else savedStatus('PDF uloženo do', path);
     folderOfThePreparedSubmission = null;
   };
-  window.zfoPdfFailed = reason => setStatus(reason ? `PDF se nepodařilo uložit: ${reason}` : 'PDF se nepodařilo uložit.');
+  window.zfoPdfFailed = reason => {
+    folderOfThePreparedSubmission = null;
+    setStatus(reason ? `PDF se nepodařilo uložit: ${reason}` : 'PDF se nepodařilo uložit.');
+  };
   const submissionDialogText = (info, {pdfFromForm = false, problems = 0, signedChanged = false} = {}) => ({
     files: [
       {name: info.zfo, note: 'vyplněný formulář', checked: true, fixed: true},
@@ -1005,7 +1008,7 @@
       : 'Pošlete podání úřadu, kterému je formulář určen: datovou schránkou z\u00a0Datovky nebo z\u00a0webu datové schránky, nebo ho nahrajte na portál úřadu.',
     warnings: [
       ...(problems ? ['Formulář má nevyplněná povinná pole nebo chyby, jsou vyznačené ve formuláři. Uložit ho můžete i\u00a0tak.'] : []),
-      ...(signedChanged ? ['Formulář jste po podpisu změnili. Podepište ho znovu tlačítkem Podepsat a\u00a0uložit, jinak se uloží bez podpisu.'] : []),
+      ...(signedChanged ? ['Formulář jste po podpisu změnili. Podepište ho znovu tlačítkem „Podepsat a\u00a0uložit“, jinak se uloží bez podpisu.'] : []),
     ],
     signAgain: signedChanged,
     save: native ? 'Vybrat složku a uložit' : 'Uložit formulář',

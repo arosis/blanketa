@@ -54,7 +54,7 @@ class PdfFailure(unittest.TestCase):
     """
 
     def status(self, *args):
-        line = re.search(r"window\.zfoPdfFailed = .*?;\n", ui_source("shell.js")).group(0)
+        line = re.search(r"window\.zfoPdfFailed = .*?\n  \};\n", ui_source("shell.js"), re.S).group(0)
         return json.loads(run_in_node(self.SCRIPT % line, json.dumps(args)))
 
     def test_a_failure_without_a_reason_says_it_once(self):
@@ -961,7 +961,7 @@ class PreparingASubmission(unittest.TestCase):
         text = self.text(self.INFO, {"problems": 2, "signedChanged": True})
         self.assertEqual(text["warnings"], [
             "Formulář má nevyplněná povinná pole nebo chyby, jsou vyznačené ve formuláři. Uložit ho můžete i\u00a0tak.",
-            "Formulář jste po podpisu změnili. Podepište ho znovu tlačítkem Podepsat a\u00a0uložit, jinak se uloží bez podpisu."])
+            "Formulář jste po podpisu změnili. Podepište ho znovu tlačítkem „Podepsat a\u00a0uložit“, jinak se uloží bez podpisu."])
         self.assertTrue(text["signAgain"])
         self.assertEqual(self.text(self.INFO)["warnings"], [])
 
@@ -976,6 +976,14 @@ class PreparingASubmission(unittest.TestCase):
                   "%s\nzfoSubmissionFolderChosen(null).then(() => console.log(JSON.stringify([status, posted])));")
         self.assertEqual(json.loads(run_in_node(script % handler)), ["Podání se neuložilo, složku jste nevybrali.", []])
 
+    def test_a_pdf_the_host_did_not_write_ends_the_prepared_submission(self):
+        handlers = re.search(r"let folderOfThePreparedSubmission = null;.*?\n  window\.zfoPdfFailed = .*?\n  \};\n", ui_source("shell.js"), re.S).group(0)
+        script = ("const window = globalThis; let status = ''; const setStatus = text => { status = text; };"
+                  "const savedStatus = (text, path) => { status = `${text} ${path}`; };"
+                  "%s\nfolderOfThePreparedSubmission = '/podani'; zfoPdfFailed(); zfoPdfSaved('/jinde/x.pdf');"
+                  "console.log(JSON.stringify(status));")
+        self.assertEqual(json.loads(run_in_node(script % handlers)), "PDF uloženo do /jinde/x.pdf")
+
     def test_the_menu_the_send_buttons_and_the_stopped_scripts_open_it(self):
         page = ui_source("shell.js")
         self.assertIn("'prepare-submission': () => prepareSubmission(),", page)
@@ -983,6 +991,8 @@ class PreparingASubmission(unittest.TestCase):
         self.assertIn("if (answer?.prepareSubmission) prepareSubmission();", page)
         self.assertLess(page.index("if (result.prepareSubmission) {"), page.index("if (result.refused) {"))
         self.assertNotIn("není na Macu podporováno", page)
+        self.assertIn("'prepare-submission': () => setStatus('Připravit k\\u00a0odeslání jde jen formulář ZFO. PDF uložte a\\u00a0pošlete úřadu sami.'),",
+                      ui_source("pdf.mjs"))
         save_menu = re.search(r'data-menu-list="save".*?</div>', ui_source("shell.html"), re.S).group(0)
         self.assertIn('<button data-action="prepare-submission">Připravit k odeslání…</button>', save_menu)
 

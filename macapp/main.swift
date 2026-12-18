@@ -227,9 +227,11 @@ final class FormWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUI
             chooseSubmissionFolder(startingIn: body["folder"] as? String)
         case "writeSubmissionPdf":
             if let target = newFileInSubmissionFolder(body["path"], withExtensions: ["pdf"]),
-               !FileManager.default.fileExists(atPath: target.path), !isSavingPdf {
+               !FileManager.default.fileExists(atPath: target.path) || isPdfOfTheOpenForm(target), !isSavingPdf {
                 isSavingPdf = true
                 writePagePdf(to: target)
+            } else {
+                webView.evaluateJavaScript("window.zfoPdfFailed && zfoPdfFailed()")
             }
         case "formSavedAs":
             if let saved = newFileInSubmissionFolder(body["path"], withExtensions: ["zfo", "fo"]),
@@ -365,6 +367,11 @@ final class FormWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUI
             self.tellServer("{\"submissionFolder\": \(chosen)}")
             self.webView.evaluateJavaScript("window.zfoSubmissionFolderChosen && zfoSubmissionFolderChosen(\(chosen))")
         }
+    }
+
+    private func isPdfOfTheOpenForm(_ pdf: URL) -> Bool {
+        guard let file else { return false }
+        return pdf.path == file.deletingPathExtension().appendingPathExtension("pdf").path
     }
 
     private func newFileInSubmissionFolder(_ path: Any?, withExtensions pathExtensions: Set<String>) -> URL? {

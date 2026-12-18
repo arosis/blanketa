@@ -362,6 +362,23 @@ class DesktopSubmission(unittest.TestCase):
         self.bridge.message({"action": "writeSubmissionPdf", "path": str(self.folder / "zadost.pdf")})
         self.assertEqual(self.print_page_to_pdf.call_args.args[:2], (self.window, self.folder / "zadost.pdf"))
 
+    def test_the_pdf_of_the_saved_form_is_replaced(self):
+        self.choose(str(self.folder))
+        (self.folder / "zadost.zfo").write_bytes(b"x")
+        (self.folder / "zadost.pdf").write_bytes(b"old")
+        self.bridge.message({"action": "formSavedAs", "path": str(self.folder / "zadost.zfo")})
+        self.bridge.message({"action": "writeSubmissionPdf", "path": str(self.folder / "zadost.pdf")})
+        self.assertEqual(self.print_page_to_pdf.call_args.args[:2], (self.window, self.folder / "zadost.pdf"))
+
+    def test_a_refused_pdf_is_reported_to_the_page(self):
+        self.choose(str(self.folder))
+        (self.folder / "stary.pdf").write_bytes(b"x")
+        for form in (self.folder / "zadost.zfo", None):
+            with self.subTest(form=form):
+                self.bridge._form.path = form
+                self.bridge.message({"action": "writeSubmissionPdf", "path": str(self.folder / "stary.pdf")})
+                self.window.evaluate_js.assert_called_with("window.zfoPdfFailed && zfoPdfFailed()")
+
     def test_no_pdf_before_a_folder_was_chosen(self):
         self.bridge.message({"action": "writeSubmissionPdf", "path": str(self.folder / "zadost.pdf")})
         self.print_page_to_pdf.assert_not_called()

@@ -307,8 +307,14 @@ class Bridge:
 
     def _write_submission_pdf(self, window, request):
         path = request.get("path")
-        if self._is_new_file_in_submission_folder(path, (".pdf",)) and not Path(path).exists():
+        if self._is_new_file_in_submission_folder(path, (".pdf",)) and (
+                not Path(path).exists() or self._is_pdf_of_the_open_form(Path(path))):
             self._print_pdf(window, Path(path))
+        else:
+            window.evaluate_js("window.zfoPdfFailed && zfoPdfFailed()")
+
+    def _is_pdf_of_the_open_form(self, path):
+        return self._form.path is not None and path == self._form.path.with_suffix(".pdf")
 
     def _rename_after_submission(self, window, request):
         path = request.get("path")

@@ -1,12 +1,15 @@
 """Preparing a form for submission: which buttons send it, whom the form names, and what gets saved."""
+import http.client
 import json
 import os
 import shutil
 import tempfile
 import threading
+import time
 import unittest
 import zipfile
 from datetime import datetime
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
@@ -149,6 +152,28 @@ class PreparingOnTheServer(unittest.TestCase):
         result = app.prepare_submission(self.session, str(self.folder), False, False)
         self.assertEqual(Path(result["saved"]), self.folder / "zadost.zfo")
 
+    def post(self, server, path, body=b"{}"):
+        port = server.server_address[1]
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+        connection.request("POST", f"{path}?s={self.page['session']}", body=body, headers={"Host": f"127.0.0.1:{port}"})
+        return connection.getresponse().status
+
+    def test_waiting_for_the_host_leaves_the_form_usable(self):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), app.Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        app.host_chose_submission_folder(None)
+        waiting = threading.Thread(target=self.post, args=(server, "/prepare-submission", json.dumps({"folder": str(self.folder)})))
+        waiting.start()
+        time.sleep(0.2)
+        started = time.monotonic()
+        self.assertEqual(self.post(server, "/submission"), 200)
+        self.assertLess(time.monotonic() - started, 1)
+        app.host_chose_submission_folder(str(self.folder))
+        waiting.join()
+        self.assertTrue((self.folder / "zadost.zfo").exists())
+
     def test_info_names_the_files_and_the_recipient(self):
         self.assertEqual(app.submission_info(self.session),
                          {"zfo": "zadost.zfo", "pdf": "zadost.pdf", "databox": "5ffu6xk",
@@ -201,6 +226,18 @@ class PreparingOnTheServer(unittest.TestCase):
         self.assertEqual(Path(result["saved"]), self.source)
         self.assertEqual(Path(result["pdf"]), self.source.with_suffix(".pdf"))
         self.assertFalse(self.source.with_name("zadost (2).zfo").exists())
+
+    def test_the_form_saved_in_its_place_replaces_its_own_pdf(self):
+        self.source.with_suffix(".pdf").write_bytes(b"old")
+        result = self.prepare(folder=self.source.parent)
+        self.assertEqual(Path(result["pdf"]), self.source.with_suffix(".pdf"))
+
+    def test_the_form_saved_in_its_place_is_named_inside_the_chosen_folder(self):
+        link = self.folder / "odkaz"
+        link.symlink_to(self.source.parent, target_is_directory=True)
+        result = self.prepare(folder=link)
+        self.assertEqual((Path(result["saved"]), Path(result["pdf"])), (link / "zadost.zfo", link / "zadost.pdf"))
+        self.assertEqual(app.form_path("zadost"), self.source)
 
     def test_the_folder_of_a_signed_form_keeps_the_signed_file(self):
         signed = self.sign()
