@@ -310,6 +310,61 @@ class DesktopContainerFileSaving(DesktopAttachmentSaving):
         self.assertIn('&i=[0-9]+\\z"#', main)
 
 
+class DesktopSubmission(unittest.TestCase):
+    HOME = "http://127.0.0.1:8602/"
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.window = mock.Mock()
+        self.window.get_current_url.return_value = self.HOME
+        self.bridge = desktop.Bridge(mock.Mock(), mock.Mock(home=self.HOME, window=self.window))
+        printing = mock.patch.object(desktop, "print_page_to_pdf")
+        self.print_page_to_pdf = printing.start()
+        self.addCleanup(printing.stop)
+
+    def choose(self, chosen):
+        self.window.create_file_dialog.return_value = chosen
+        self.bridge.message({"action": "chooseSubmissionFolder", "folder": "/formulare"})
+
+    def test_a_cancelled_folder_dialog_says_so_to_the_page(self):
+        self.choose(None)
+        self.window.evaluate_js.assert_called_once_with("window.zfoSubmissionFolderChosen && zfoSubmissionFolderChosen(null)")
+
+    def test_the_chosen_folder_reaches_the_page(self):
+        self.choose((str(self.folder),))
+        self.window.evaluate_js.assert_called_once_with(
+            f"window.zfoSubmissionFolderChosen && zfoSubmissionFolderChosen({json.dumps(str(self.folder))})")
+
+    def test_the_pdf_is_printed_only_into_the_chosen_folder(self):
+        self.choose(str(self.folder))
+        (self.folder / "stary.pdf").write_bytes(b"x")
+        other = tempfile.TemporaryDirectory()
+        self.addCleanup(other.cleanup)
+        for path in (Path(other.name) / "zadost.pdf", self.folder / "zadost.zfo", self.folder / "stary.pdf",
+                     self.folder / "sub" / ".." / "zadost.pdf", "zadost.pdf", None, 5):
+            with self.subTest(path=path):
+                self.bridge.message({"action": "writeSubmissionPdf", "path": str(path) if isinstance(path, Path) else path})
+        self.print_page_to_pdf.assert_not_called()
+        self.bridge.message({"action": "writeSubmissionPdf", "path": str(self.folder / "zadost.pdf")})
+        self.assertEqual(self.print_page_to_pdf.call_args.args[:2], (self.window, self.folder / "zadost.pdf"))
+
+    def test_no_pdf_before_a_folder_was_chosen(self):
+        self.bridge.message({"action": "writeSubmissionPdf", "path": str(self.folder / "zadost.pdf")})
+        self.print_page_to_pdf.assert_not_called()
+
+    def test_the_window_is_named_after_the_form_saved_into_the_chosen_folder(self):
+        self.choose(str(self.folder))
+        self.bridge.message({"action": "formSavedAs", "path": "/jinde/zadost.zfo"})
+        self.bridge.message({"action": "formSavedAs", "path": str(self.folder / "zadost.pdf")})
+        self.window.set_title.assert_not_called()
+        (self.folder / "zadost.zfo").write_bytes(b"x")
+        self.bridge.message({"action": "formSavedAs", "path": str(self.folder / "zadost.zfo")})
+        self.window.set_title.assert_called_once_with("zadost.zfo")
+        self.assertEqual(self.bridge._form.path, self.folder / "zadost.zfo")
+
+
 class UpdateInstall(unittest.TestCase):
     UNSAVED_CHECK = "window.zfoHasUnsavedChanges?.() === true"
 
