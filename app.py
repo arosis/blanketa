@@ -537,7 +537,7 @@ def prepare_submission(session, folder, keep_signed, with_pdf):
         fo = filled_form(session)
         write_form(name, fo, target)
     FORMS[name] = target
-    pdf = file_names.free_target(folder, info["pdf"]) if with_pdf else None
+    pdf = file_names.free_target(folder, f"{target.stem}.pdf") if with_pdf else None
     return {"saved": str(target), "pdf": str(pdf) if pdf else None, "signatures": zfo_signatures(fo)}
 
 

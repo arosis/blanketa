@@ -135,6 +135,11 @@ class PreparingOnTheServer(unittest.TestCase):
         self.assertEqual(Path(result["pdf"]).name, "zadost (2).pdf")
         self.assertEqual((self.folder / "zadost.zfo").read_bytes(), b"x")
 
+    def test_the_pdf_takes_the_name_the_form_got(self):
+        (self.folder / "zadost.zfo").write_bytes(b"x")
+        result = self.prepare()
+        self.assertEqual((Path(result["saved"]).name, Path(result["pdf"]).name), ("zadost (2).zfo", "zadost (2).pdf"))
+
     def test_a_form_signed_since_its_last_change_is_copied_byte_for_byte(self):
         result = self.prepare(keep_signed=True, with_pdf=False)
         self.assertEqual(Path(result["saved"]).read_bytes(), self.source.read_bytes())
