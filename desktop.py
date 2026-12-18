@@ -290,21 +290,21 @@ class Bridge:
         folder = json.dumps(str(self._submission_folder)) if self._submission_folder else "null"
         window.evaluate_js(f"window.zfoSubmissionFolderChosen && zfoSubmissionFolderChosen({folder})")
 
-    def _is_new_file_in_submission_folder(self, path, suffix):
+    def _is_new_file_in_submission_folder(self, path, suffixes):
         if self._submission_folder is None or not isinstance(path, str):
             return False
         target = Path(path)
         return (target.parent == self._submission_folder and is_plain_file_name(target.name)
-                and target.suffix.lower() == suffix)
+                and target.suffix.lower() in suffixes)
 
     def _write_submission_pdf(self, window, request):
         path = request.get("path")
-        if self._is_new_file_in_submission_folder(path, ".pdf") and not Path(path).exists():
+        if self._is_new_file_in_submission_folder(path, (".pdf",)) and not Path(path).exists():
             self._print_pdf(window, Path(path))
 
     def _rename_after_submission(self, window, request):
         path = request.get("path")
-        if self._is_new_file_in_submission_folder(path, ".zfo") and Path(path).is_file():
+        if self._is_new_file_in_submission_folder(path, (".zfo", ".fo")) and Path(path).is_file():
             self._form.path = Path(path)
             window.set_title(self._form.path.name)
 

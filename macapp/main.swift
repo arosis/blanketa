@@ -224,13 +224,13 @@ final class FormWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUI
         case "chooseSubmissionFolder":
             chooseSubmissionFolder(startingIn: body["folder"] as? String)
         case "writeSubmissionPdf":
-            if let target = newFileInSubmissionFolder(body["path"], withExtension: "pdf"),
+            if let target = newFileInSubmissionFolder(body["path"], withExtensions: ["pdf"]),
                !FileManager.default.fileExists(atPath: target.path), !isSavingPdf {
                 isSavingPdf = true
                 writePagePdf(to: target)
             }
         case "formSavedAs":
-            if let saved = newFileInSubmissionFolder(body["path"], withExtension: "zfo"),
+            if let saved = newFileInSubmissionFolder(body["path"], withExtensions: ["zfo", "fo"]),
                FileManager.default.fileExists(atPath: saved.path) {
                 file = saved
                 window.title = saved.lastPathComponent
@@ -359,12 +359,12 @@ final class FormWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUI
         }
     }
 
-    private func newFileInSubmissionFolder(_ path: Any?, withExtension pathExtension: String) -> URL? {
+    private func newFileInSubmissionFolder(_ path: Any?, withExtensions pathExtensions: Set<String>) -> URL? {
         guard let folder = submissionFolder, let path = path as? String, path.hasPrefix("/") else { return nil }
         let target = URL(fileURLWithPath: path)
         guard target.deletingLastPathComponent().path == folder.path,
               AttachmentRequest.isPlainFileName(target.lastPathComponent),
-              target.pathExtension.lowercased() == pathExtension else { return nil }
+              pathExtensions.contains(target.pathExtension.lowercased()) else { return nil }
         return target
     }
 

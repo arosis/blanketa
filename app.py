@@ -520,8 +520,12 @@ def write_zfo(name, fo, target):
 
 
 def submission_info(session):
-    stem = form_path(session["name"]).stem
-    return {"zfo": f"{stem}.zfo", "pdf": f"{stem}.pdf", **submission.recipient(engine.data_element(session["doc"]))}
+    source = form_path(session["name"])
+    return {"zfo": source.name, "pdf": f"{source.stem}.pdf", **submission.recipient(engine.data_element(session["doc"]))}
+
+
+def signed_by_the_user(path):
+    return any(not signature["publisher"] for signature in zfo_signatures(zfo_verify.read_form_fo(path)))
 
 
 def prepare_submission(session, folder, keep_signed, with_pdf):
@@ -529,16 +533,22 @@ def prepare_submission(session, folder, keep_signed, with_pdf):
     if not folder.is_absolute() or not folder.is_dir():
         raise ValueError("Složka pro podání neexistuje.")
     name, info = session["name"], submission_info(session)
-    target = file_names.free_target(folder, info["zfo"])
-    if keep_signed:
-        target.write_bytes(form_path(name).read_bytes())
-        fo = zfo_verify.read_form_fo(target)
+    signed = session.get("signed_file") or form_path(name)
+    keeps_signed_file = keep_signed and signed.is_file() and signed_by_the_user(signed)
+    is_folder_of_the_form = folder.resolve() == form_path(name).parent.resolve()
+    if keeps_signed_file and is_folder_of_the_form and signed.parent.resolve() == folder.resolve():
+        target = signed
+    elif keeps_signed_file:
+        target = file_names.free_target(folder, signed.name)
+        target.write_bytes(signed.read_bytes())
     else:
-        fo = filled_form(session)
-        write_form(name, fo, target)
+        target = form_path(name) if is_folder_of_the_form else file_names.free_target(folder, info["zfo"])
+        write_form(name, filled_form(session), target)
     FORMS[name] = target
+    session.pop("signed_file", None)
     pdf = file_names.free_target(folder, f"{target.stem}.pdf") if with_pdf else None
-    return {"saved": str(target), "pdf": str(pdf) if pdf else None, "signatures": zfo_signatures(fo)}
+    return {"saved": str(target), "pdf": str(pdf) if pdf else None,
+            "signatures": zfo_signatures(zfo_verify.read_form_fo(target))}
 
 
 def export_data(session):
@@ -565,6 +575,7 @@ def save_zfo(session, identity_id=None, password=None):
     if identity_id:
         fo = filled_form(session, *certstore.load_identity(identity_id, password))
         target = output_path(name)
+        session["signed_file"] = target
     else:
         fo = filled_form(session)
         target = form_path(name) if SINGLE_FILE else ROOT / "out" / f"{name}-ulozeny{form_path(name).suffix}"

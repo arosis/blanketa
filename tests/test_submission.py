@@ -3,9 +3,13 @@ import shutil
 import tempfile
 import unittest
 import zipfile
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import rsa
 from lxml import etree
 from support import ROOT, form_with_stylesheets, page_data, stylesheet
 
@@ -144,6 +148,44 @@ class PreparingOnTheServer(unittest.TestCase):
         result = self.prepare(keep_signed=True, with_pdf=False)
         self.assertEqual(Path(result["saved"]).read_bytes(), self.source.read_bytes())
         self.assertIsNone(result["pdf"])
+
+    def sign(self):
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "Test")])
+        cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+                .serial_number(x509.random_serial_number()).not_valid_before(datetime(2020, 1, 1))
+                .not_valid_after(datetime(2040, 1, 1)).sign(key, hashes.SHA256()))
+        with mock.patch.object(app.certstore, "load_identity", return_value=(key, cert)):
+            return Path(app.save_zfo(self.session, "test")["saved"])
+
+    def test_preparing_right_after_signing_saves_the_signed_form(self):
+        signed = self.sign()
+        result = self.prepare(keep_signed=True, with_pdf=False)
+        self.assertEqual(Path(result["saved"]).read_bytes(), signed.read_bytes())
+        self.assertIn("Test", [signature.get("subject") for signature in result["signatures"]])
+
+    def test_the_folder_of_the_form_saves_the_form_itself(self):
+        result = self.prepare(folder=self.source.parent)
+        self.assertEqual(Path(result["saved"]), self.source)
+        self.assertEqual(Path(result["pdf"]), self.source.with_suffix(".pdf"))
+        self.assertFalse(self.source.with_name("zadost (2).zfo").exists())
+
+    def test_the_folder_of_a_signed_form_keeps_the_signed_file(self):
+        signed = self.sign()
+        before = sorted(self.source.parent.iterdir())
+        result = self.prepare(keep_signed=True, with_pdf=False, folder=self.source.parent)
+        self.assertEqual(Path(result["saved"]), signed)
+        self.assertEqual(sorted(self.source.parent.iterdir()), before)
+
+    def test_a_plain_fo_form_keeps_its_kind(self):
+        plain = self.source.with_name("prostý.fo")
+        plain.write_bytes(zipfile.ZipFile(self.source).read("form.fo"))
+        with mock.patch.dict(app.FORMS, {"prosty": plain}):
+            session = app.SESSIONS[page_data(app.render_zfo_page("prosty"))["session"]]
+            self.assertEqual(app.submission_info(session)["zfo"], "prostý.fo")
+            saved = Path(app.prepare_submission(session, str(self.folder), False, False)["saved"])
+        self.assertEqual(saved.name, "prostý.fo")
+        self.assertFalse(zipfile.is_zipfile(saved))
 
     def test_a_folder_that_does_not_exist_is_refused(self):
         for folder in (self.folder / "nic", Path("relativni")):

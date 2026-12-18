@@ -364,6 +364,12 @@ class DesktopSubmission(unittest.TestCase):
         self.window.set_title.assert_called_once_with("zadost.zfo")
         self.assertEqual(self.bridge._form.path, self.folder / "zadost.zfo")
 
+    def test_a_plain_fo_form_names_the_window_too(self):
+        self.choose(str(self.folder))
+        (self.folder / "zadost.fo").write_bytes(b"x")
+        self.bridge.message({"action": "formSavedAs", "path": str(self.folder / "zadost.fo")})
+        self.window.set_title.assert_called_once_with("zadost.fo")
+
 
 class UpdateInstall(unittest.TestCase):
     UNSAVED_CHECK = "window.zfoHasUnsavedChanges?.() === true"
