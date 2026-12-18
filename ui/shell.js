@@ -494,6 +494,10 @@
           }
         }
       }
+      if (type === 'check_form' && checkWaiter) {
+        checkWaiter(null);
+        checkWaiter = null;
+      }
       if (type === 'store_val' && !refused && refusedValue?.field === data.field && refusedValue.repe === data.repe) {
         if (status.textContent === refusedValue.status) setStatus('');
         refusedValue = null;

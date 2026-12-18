@@ -985,3 +985,27 @@ class PreparingASubmission(unittest.TestCase):
         self.assertNotIn("není na Macu podporováno", page)
         save_menu = re.search(r'data-menu-list="save".*?</div>', ui_source("shell.html"), re.S).group(0)
         self.assertIn('<button data-action="prepare-submission">Připravit k odeslání…</button>', save_menu)
+
+
+@needs_node
+class AFailedCheck(unittest.TestCase):
+    """Runs the message loop of ui/shell.js: a check the engine could not run still ends the waiting for it."""
+    SCRIPT = """
+    const window = globalThis, GlobalVars = {handlers_active: 0}, SESSION = 'x', INFO_MESSAGE = 'info', ready = true;
+    const REFRESHES = new Set(), newestRefresh = new Map(), status = {textContent: ''};
+    let messages = 0, refusedValue = null, checkWaiter = null;
+    const enqueue = task => task(), gtk_handler_finished = () => {}, fitPage = () => {}, noteChange = () => {};
+    const setStatus = text => { status.textContent = text; };
+    const DOMParser = class { parseFromString(text) { return {body: {textContent: text}}; } };
+    const fetch = async () => ({ok: true, json: async () => [
+      {type: 'javascript', data: 'void 0'},
+      {type: 'gtk', info_area: 'message_area', info_type: 'error', data: {to_display: 'check_form: chyba'}}]});
+    %s
+    const runCheck = () => new Promise(resolve => { checkWaiter = resolve; window.send(JSON.stringify({type: 'check_form', data: ''})); });
+    const timeout = new Promise(resolve => setTimeout(() => resolve('still waiting'), 500));
+    Promise.race([runCheck(), timeout]).then(found => console.log(JSON.stringify([found, status.textContent])));
+    """
+
+    def test_the_waiting_ends_without_problems_and_the_error_stays_shown(self):
+        loop = re.search(r"  window\.send = message => \{.*?\n  \};", ui_source("shell.js"), re.S).group(0)
+        self.assertEqual(json.loads(run_in_node(self.SCRIPT % loop)), [None, "check_form: chyba"])
