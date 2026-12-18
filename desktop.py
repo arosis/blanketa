@@ -15,6 +15,7 @@ from ctypes import wintypes
 from pathlib import Path
 
 import error_report
+from file_names import free_target, is_plain_file_name
 
 FROZEN = hasattr(sys, "_MEIPASS")
 IS_WINDOWS = sys.platform == "win32"
@@ -135,20 +136,6 @@ def reveal_in_file_manager(path):
 
 def attachment_url_is_allowed(url):
     return isinstance(url, str) and ATTACHMENT_URL.fullmatch(url) is not None
-
-
-def is_plain_file_name(name):
-    return isinstance(name, str) and name not in ("", ".", "..") and not any(character in name for character in "/\\:\0")
-
-
-def free_target(folder, name):
-    if not is_plain_file_name(name):
-        raise ValueError(f"unsafe file name {name!r}")
-    stem, suffix = Path(name).stem, Path(name).suffix
-    candidate, copy_number = folder / name, 2
-    while candidate.exists():
-        candidate, copy_number = folder / f"{stem} ({copy_number}){suffix}", copy_number + 1
-    return candidate
 
 
 def write_downloaded(url, target):
