@@ -922,3 +922,66 @@ class SigningDialogCertificates(unittest.TestCase):
             console.log(JSON.stringify({message: certificates.missingPasswordMessage(), password: certificates.password()}));
         """)
         self.assertEqual(seen, {"message": None, "password": "1234"})
+
+
+@needs_node
+class PreparingASubmission(unittest.TestCase):
+    """Runs the dialog texts of ui/shell.js: what gets saved and where to send it, only from what the form names."""
+    SCRIPT = """
+    const native = process.argv[1] === 'host' ? {} : null;
+    %s
+    console.log(JSON.stringify(submissionDialogText(...JSON.parse(process.argv[2]))));
+    """
+    INFO = {"zfo": "zadost.zfo", "pdf": "zadost.pdf", "databox": None, "subject": None}
+
+    def text(self, info, options=None, host="host"):
+        function = re.search(r"const submissionDialogText = .*?\n  \}\);", ui_source("shell.js"), re.S).group(0)
+        return json.loads(run_in_node(self.SCRIPT % function, host, json.dumps([info, options or {}])))
+
+    def test_a_form_naming_its_office_shows_the_data_box_and_the_subject(self):
+        text = self.text({**self.INFO, "databox": "5ffu6xk", "subject": "Oznámení o nástupu do zaměstnání"})
+        self.assertEqual(text["recipient"], [{"label": "Datová schránka úřadu", "value": "5ffu6xk"},
+                                             {"label": "Předmět", "value": "Oznámení o nástupu do zaměstnání"}])
+        self.assertEqual(text["how"], "Pošlete ho z\u00a0Datovky nebo z\u00a0webu datové schránky.")
+
+    def test_a_form_naming_nobody_gets_the_general_way(self):
+        text = self.text(self.INFO)
+        self.assertEqual(text["recipient"], [])
+        self.assertEqual(text["how"], "Pošlete podání úřadu, kterému je formulář určen: datovou schránkou z\u00a0Datovky "
+                                      "nebo z\u00a0webu datové schránky, nebo ho nahrajte na portál úřadu.")
+
+    def test_the_pdf_is_ticked_only_when_the_form_attaches_it(self):
+        attached = self.text(self.INFO, {"pdfFromForm": True})["files"]
+        offered = self.text(self.INFO)["files"]
+        self.assertEqual([(file["name"], file["checked"]) for file in attached], [("zadost.zfo", True), ("zadost.pdf", True)])
+        self.assertEqual(attached[1]["note"], "formulář ho k\u00a0podání přikládá")
+        self.assertEqual((offered[1]["checked"], offered[1]["note"]), (False, "PDF formuláře"))
+
+    def test_problems_and_a_signature_older_than_the_changes_are_said(self):
+        text = self.text(self.INFO, {"problems": 2, "signedChanged": True})
+        self.assertEqual(text["warnings"], [
+            "Formulář má nevyplněná povinná pole nebo chyby, jsou vyznačené ve formuláři. Uložit ho můžete i\u00a0tak.",
+            "Formulář jste po podpisu změnili. Podepište ho znovu tlačítkem Podepsat a\u00a0uložit, jinak se uloží bez podpisu."])
+        self.assertTrue(text["signAgain"])
+        self.assertEqual(self.text(self.INFO)["warnings"], [])
+
+    def test_without_a_host_the_form_is_saved_where_it_is(self):
+        self.assertEqual(self.text(self.INFO)["save"], "Vybrat složku a uložit")
+        self.assertEqual(self.text(self.INFO, host="none")["save"], "Uložit formulář")
+
+    def test_a_cancelled_folder_saves_nothing(self):
+        handler = re.search(r"window\.zfoSubmissionFolderChosen = .*?\n  \};", ui_source("shell.js"), re.S).group(0)
+        script = ("const window = globalThis, posted = []; let status = '';"
+                  "const setStatus = text => { status = text; }; const fetch = () => posted.push('fetch');"
+                  "%s\nzfoSubmissionFolderChosen(null).then(() => console.log(JSON.stringify([status, posted])));")
+        self.assertEqual(json.loads(run_in_node(script % handler)), ["Podání se neuložilo, složku jste nevybrali.", []])
+
+    def test_the_menu_the_send_buttons_and_the_stopped_scripts_open_it(self):
+        page = ui_source("shell.js")
+        self.assertIn("'prepare-submission': () => prepareSubmission(),", page)
+        self.assertIn("if ((pageData.submissionProfiles ?? []).includes(args[0])) { prepareSubmission(); return; }", page)
+        self.assertIn("if (answer?.prepareSubmission) prepareSubmission();", page)
+        self.assertLess(page.index("if (result.prepareSubmission) {"), page.index("if (result.refused) {"))
+        self.assertNotIn("není na Macu podporováno", page)
+        save_menu = re.search(r'data-menu-list="save".*?</div>', ui_source("shell.html"), re.S).group(0)
+        self.assertIn('<button data-action="prepare-submission">Připravit k odeslání…</button>', save_menu)

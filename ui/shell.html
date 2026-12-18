@@ -69,6 +69,11 @@
   .zfo-dialog h2 { margin: 0 0 8px; font-size: 15px; }
   .zfo-dialog p { margin: 0 0 14px; color: var(--muted); }
   .zfo-dialog label { display: grid; gap: 6px; font-weight: 500; }
+  .zfo-dialog h3 { margin: 14px 0 6px; font-size: 13px; }
+  .zfo-submission-files label { display: flex; gap: 8px; align-items: baseline; font-weight: 400; }
+  .zfo-submission-files small, .zfo-submission-recipient small { color: var(--muted); }
+  .zfo-submission-recipient div { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+  .zfo-submission-recipient input { flex: 1; }
   .zfo-dialog .zfo-cert { max-width: none; width: 100%; box-sizing: border-box; }
   .zfo-dialog input.zfo-cert { height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: 7px; font: inherit; }
   .zfo-cert-choice { display: grid; gap: 10px; }
@@ -292,6 +297,7 @@
         <button data-action="save-plain">Uložit bez podpisu<kbd>⌘S</kbd></button>
         <button data-action="save">Podepsat a uložit…<kbd>⇧⌘S</kbd></button>
         <button data-action="save-pdf">Uložit jako PDF…</button>
+        <button data-action="prepare-submission">Připravit k odeslání…</button>
       </div>
     </span>
     <button class="zfo-btn icon" data-action="print" title="Tisk nebo uložení do PDF (⌘P)">
@@ -384,6 +390,24 @@
     <div class="zfo-navigation-list" data-navigation-list></div>
     <div class="zfo-dialog-buttons">
       <button class="zfo-btn" value="cancel">Zrušit</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="zfo-dialog" data-submission>
+  <form method="dialog">
+    <h2>Připravit podání</h2>
+    <h3>Uloží se</h3>
+    <div class="zfo-submission-files" data-submission-files></div>
+    <h3>Kam podání poslat</h3>
+    <div class="zfo-submission-recipient" data-submission-recipient></div>
+    <p data-submission-how></p>
+    <p><a href="#" data-url="https://www.datovka.cz/">Datovka</a> · <a href="#" data-url="https://www.mojedatovaschranka.cz/">web datové schránky</a></p>
+    <div data-submission-warnings></div>
+    <div class="zfo-dialog-buttons">
+      <button class="zfo-btn" value="cancel">Zrušit</button>
+      <button class="zfo-btn" value="sign" data-submission-sign hidden>Podepsat a uložit…</button>
+      <button class="zfo-btn primary" value="save" data-submission-save>Vybrat složku a uložit</button>
     </div>
   </form>
 </dialog>

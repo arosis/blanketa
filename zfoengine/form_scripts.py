@@ -24,7 +24,7 @@ import re
 import lxml.etree as etree
 
 from . import evaluate as ev
-from . import file_kinds, form_stylesheets, js602, ns, zfo_doc
+from . import file_kinds, form_stylesheets, js602, ns, submission, zfo_doc
 
 log = logging.getLogger("zfo.form_scripts")
 
@@ -955,7 +955,16 @@ def run_button_script(document, position, repe, answers, lookups=None, uploaded_
   element = buttons[position]
   if isinstance(uploaded_file, dict):
     return _run_with_uploaded_file(document, position, element, repe, answers, lookups, uploaded_file)
-  return _run(document, element, element.get("form602btnclick"), repe, answers, lookups, {"button": position})
+  outcome = _run(document, element, element.get("form602btnclick"), repe, answers, lookups, {"button": position})
+  if _attaches_its_pdf_to_a_submission(outcome, element):
+    outcome["prepareSubmission"] = {"pdf": True}
+  return outcome
+
+
+def _attaches_its_pdf_to_a_submission(outcome, button):
+  refused = (outcome or {}).get("refused", "")
+  caption = " ".join([*button.itertext(), button.get("title") or ""])
+  return refused.rsplit(".", 1)[-1] == "VariantToBase64" and not submission.is_email_confirmation(caption)
 
 
 def _run_with_uploaded_file(document, position, button, repe, answers, lookups, file):

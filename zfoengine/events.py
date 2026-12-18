@@ -39,7 +39,7 @@ log = logging.getLogger("zfo.events")
 
 import json
 
-from . import global_var, msgs
+from . import global_var, msgs, submission
 from . import msg_class as mc
 from . import msg_types as mt
 
@@ -161,6 +161,8 @@ class Submit(Event):
   The original posted the data model over http(s) or wrote it to a path taken
   from the form; the submit profile is still looked up and reported.
   '''
+  is_submission = False
+
   def __init__(self, submit_id):
     self.submit_id = submit_id
   
@@ -170,7 +172,10 @@ class Submit(Event):
     if submit_node is None:
       return self._create_response_dict(msgs.APP_EVENT_SUBMIT_PROFILE_NOT_FOUND.format(self.submit_id), 
                                         msg_type=mt.ERROR)
-    else:      
+    if submission.is_submission_profile(submit_node):
+      self.is_submission = True
+      return None
+    else:
       method = (submit_node.get("method") or "").lower()
       log.warning("Submit '%s' (method %s) is not performed by zfoengine" % (self.submit_id, method))
       return self._create_response_dict(method + ": "+ msgs.APP_EVENT_SUBMIT_METHOD_NOT_IMPLEMENTED,

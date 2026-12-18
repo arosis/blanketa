@@ -1,7 +1,7 @@
 (() => {
   const pageData = JSON.parse(document.querySelector('script[data-zfo-page]').textContent);
   const SESSION = pageData.session;
-  const FILE = pageData.file;
+  let FILE = pageData.file;
   const native = window.zfoNative;
   const queryOne = selector => document.querySelector(selector);
   const status = queryOne('[data-status]');
@@ -364,6 +364,7 @@
   // The engine answers a form's button only with whether it changed the data, so the page recalculates and reads them all back.
   window.perform_click_action_callback = answer => {
     gtk_handler_finished();
+    if (answer?.prepareSubmission) prepareSubmission();
     if (!answer?.changed) return;
     noteChange();
     gtk_handler_start();
@@ -730,6 +731,10 @@
       setStatus(result.stopped);
       return;
     }
+    if (result.prepareSubmission) {
+      prepareSubmission(result.prepareSubmission);
+      return;
+    }
     if (result.refused) {
       setStatus(refusalText(result.refused));
       return;
@@ -975,8 +980,108 @@
     saveXml(data.name, data.folder, data.xml);
   };
   window.zfoDataSaved = path => savedStatus('Data uložena do', path);
-  window.zfoPdfSaved = path => savedStatus('PDF uloženo do', path);
+  let folderOfThePreparedSubmission = null;
+  window.zfoPdfSaved = path => {
+    if (folderOfThePreparedSubmission) savedStatus('Podání připraveno ve složce', folderOfThePreparedSubmission);
+    else savedStatus('PDF uloženo do', path);
+    folderOfThePreparedSubmission = null;
+  };
   window.zfoPdfFailed = reason => setStatus(reason ? `PDF se nepodařilo uložit: ${reason}` : 'PDF se nepodařilo uložit.');
+  const submissionDialogText = (info, {pdfFromForm = false, problems = 0, signedChanged = false} = {}) => ({
+    files: [
+      {name: info.zfo, note: 'vyplněný formulář', checked: true, fixed: true},
+      {name: info.pdf, note: pdfFromForm ? 'formulář ho k\u00a0podání přikládá' : 'PDF formuláře', checked: pdfFromForm, fixed: false},
+    ],
+    recipient: [
+      ...(info.databox ? [{label: 'Datová schránka úřadu', value: info.databox}] : []),
+      ...(info.subject ? [{label: 'Předmět', value: info.subject}] : []),
+    ],
+    how: info.databox
+      ? 'Pošlete ho z\u00a0Datovky nebo z\u00a0webu datové schránky.'
+      : 'Pošlete podání úřadu, kterému je formulář určen: datovou schránkou z\u00a0Datovky nebo z\u00a0webu datové schránky, nebo ho nahrajte na portál úřadu.',
+    warnings: [
+      ...(problems ? ['Formulář má nevyplněná povinná pole nebo chyby, jsou vyznačené ve formuláři. Uložit ho můžete i\u00a0tak.'] : []),
+      ...(signedChanged ? ['Formulář jste po podpisu změnili. Podepište ho znovu tlačítkem Podepsat a\u00a0uložit, jinak se uloží bez podpisu.'] : []),
+    ],
+    signAgain: signedChanged,
+    save: native ? 'Vybrat složku a uložit' : 'Uložit formulář',
+  });
+  const submissionDialog = queryOne('[data-submission]');
+  const copyText = async (input, value) => {
+    input.select();
+    try { await navigator.clipboard.writeText(value); } catch { document.execCommand('copy'); }
+    setStatus(`Zkopírováno: ${value}`);
+  };
+  const renderSubmissionDialog = text => {
+    queryOne('[data-submission-files]').replaceChildren(...text.files.map(file => {
+      const label = document.createElement('label');
+      const box = Object.assign(document.createElement('input'), {type: 'checkbox', checked: file.checked, disabled: file.fixed});
+      box.dataset.submissionFile = file.fixed ? 'zfo' : 'pdf';
+      const note = document.createElement('small');
+      note.textContent = file.note;
+      label.append(box, file.name, note);
+      return label;
+    }));
+    queryOne('[data-submission-recipient]').replaceChildren(...text.recipient.map(({label, value}) => {
+      const row = document.createElement('div');
+      const name = document.createElement('small');
+      name.textContent = label;
+      const field = Object.assign(document.createElement('input'), {readOnly: true, value});
+      const copy = Object.assign(document.createElement('button'), {type: 'button', className: 'zfo-btn', textContent: 'Kopírovat'});
+      copy.addEventListener('click', () => copyText(field, value));
+      row.append(name, field, copy);
+      return row;
+    }));
+    queryOne('[data-submission-how]').textContent = text.how;
+    queryOne('[data-submission-warnings]').replaceChildren(...text.warnings.map(warning => Object.assign(document.createElement('p'), {textContent: warning})));
+    queryOne('[data-submission-sign]').hidden = !text.signAgain;
+    queryOne('[data-submission-save]').textContent = text.save;
+  };
+  for (const link of submissionDialog.querySelectorAll('[data-url]')) {
+    link.addEventListener('click', event => { event.preventDefault(); window.zfoOpenUrl(link.dataset.url); });
+  }
+  let submission = null;
+  const prepareSubmission = async ({pdf = false} = {}) => {
+    await queue;
+    const response = await fetch('/submission?s=' + SESSION, {method: 'POST'});
+    if (!response.ok) { setStatus('Chyba: ' + await response.text()); return; }
+    const info = await response.json();
+    const problems = await runCheck();
+    const signedByTheUser = signatures.some(signature => !signature.publisher);
+    submission = {signedUnchanged: signedByTheUser && !changed, signedChanged: signedByTheUser && changed};
+    renderSubmissionDialog(submissionDialogText(info, {pdfFromForm: pdf, problems, signedChanged: submission.signedChanged}));
+    submissionDialog.returnValue = '';
+    submissionDialog.showModal();
+  };
+  submissionDialog.addEventListener('close', async () => {
+    if (submissionDialog.returnValue === 'sign') { actions.save(); return; }
+    if (submissionDialog.returnValue !== 'save') return;
+    submission.withPdf = queryOne('[data-submission-file="pdf"]').checked;
+    if (submission.signedChanged
+        && !confirm('Uložením bez podpisu se z formuláře odstraní stávající elektronický podpis. Pokračovat?')) return;
+    if (native) { native.postMessage({action: 'chooseSubmissionFolder', folder: pageData.folder}); return; }
+    await actions['save-plain']();
+    if (submission.withPdf) print();
+  });
+  window.zfoSubmissionFolderChosen = async folder => {
+    if (!folder) { setStatus('Podání se neuložilo, složku jste nevybrali.'); return; }
+    await queue;
+    const response = await fetch('/prepare-submission?s=' + SESSION, {method: 'POST',
+      body: JSON.stringify({folder, keep_signed: submission.signedUnchanged, with_pdf: submission.withPdf})});
+    if (!response.ok) { setStatus('Podání se nepodařilo uložit: ' + await response.text()); return; }
+    const result = await response.json();
+    signatures = result.signatures; changed = false; renderSignatures();
+    FILE = result.saved.split(/[\\/]/).pop();
+    pageData.folder = folder;
+    queryOne('[data-file]').textContent = FILE;
+    native.postMessage({action: 'formSavedAs', path: result.saved});
+    if (result.pdf) {
+      folderOfThePreparedSubmission = folder;
+      native.postMessage({action: 'writeSubmissionPdf', path: result.pdf});
+    } else {
+      savedStatus('Podání připraveno ve složce', folder);
+    }
+  };
   const importData = () => chooseFile('.xml,text/xml,application/xml', async file => {
     const response = await fetch('/import-data?s=' + SESSION, {method: 'POST', body: await file.text()});
     if (!response.ok) { setStatus('Import se nepodařil: ' + await response.text()); return; }
@@ -1027,7 +1132,8 @@
         case 'recalc': actions.recalc(); await queue; break;
         case 'submit':
           if (/save_data/i.test(args[0] ?? '')) { await exportData(); break; }
-          setStatus('Odesílání dat z formuláře není na Macu podporováno.');
+          if ((pageData.submissionProfiles ?? []).includes(args[0])) { prepareSubmission(); return; }
+          setStatus('Tuto akci formuláře Blanketa neumí provést. Data zůstala beze změny.');
           return;
         default: await engineCommand(step);
       }
@@ -1203,6 +1309,7 @@
     help: () => togglePanel('help'),
     print,
     'save-pdf': () => savePdf(),
+    'prepare-submission': () => prepareSubmission(),
     check: runCheck,
     'import-data': importData,
     'export-data': exportData,

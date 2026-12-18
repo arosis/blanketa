@@ -7,10 +7,11 @@ from pathlib import Path
 from unittest import mock
 
 from lxml import etree
-from support import ROOT, page_data
+from support import ROOT, form_with_stylesheets, page_data, stylesheet
 
 import app
-from zfoengine import submission
+from zfoengine import api as engine
+from zfoengine import form_scripts, submission
 
 FM = "http://software602.cz/forms"
 ISDS = "http://isds.czechpoint.cz/v20/MessageCreate"
@@ -147,3 +148,45 @@ class PreparingOnTheServer(unittest.TestCase):
 
     def test_page_data_lists_the_submission_profiles(self):
         self.assertEqual(self.page["submissionProfiles"], ["govtalk_send", "CreateMessage"])
+
+
+PROFILES_OF_THE_FORM = ('<fm:submit Id="CreateMessage" method="soap" action="https://ws1.mojedatovaschranka.cz/DS/dz"/>'
+                        '<fm:submit Id="Odhlaseni" method="soap" action="$(Eval(//@isds_send_get))"/>')
+EXPORT = stylesheet("XmlExport", "<d:Data><xsl:value-of select='/d:root/d:a'/></d:Data>")
+PDF_OF_THE_FORM = ("var doc = GetDocument(); var o = new DataParam(); o.requiredFormat = VarFFo; o.flags = GFD_ORIGINAL;"
+                   "var aux = doc.OpenAux(doc.GetFormData(o)); var d = new DataParam(); d.xslName = 'XmlExport';"
+                   "aux.LoadFormData(doc.GetFormData(d)); var p = new DataParam(); p.requiredFormat = VarFPdf; var pdf = aux.GetFormData(p);"
+                   "doc.GetElement().SetDataTo('a', VariantToBase64(pdf));")
+
+
+class EngineOffersTheSubmission(unittest.TestCase):
+    def clicked(self, command):
+        doc = engine.open_document(form_with_stylesheets("", (PROFILES_OF_THE_FORM,)))
+        return engine.handle(doc, "perform_click", {"command": command})
+
+    def test_a_submission_profile_asks_the_page_to_prepare_it(self):
+        answers = self.clicked("SendAppEvent(submit,CreateMessage)")
+        self.assertIn('"prepareSubmission": true', answers[0]["data"])
+        self.assertFalse([answer for answer in answers if answer.get("info_area") == "message_area"])
+
+    def test_another_profile_says_what_it_did_as_before(self):
+        answers = self.clicked("SendAppEvent(submit,Odhlaseni)")
+        self.assertNotIn("prepareSubmission", answers[0]["data"])
+        self.assertTrue([answer for answer in answers if answer.get("info_area") == "message_area"])
+
+    def button(self, script, caption="Odeslat"):
+        form = form_with_stylesheets(script, (EXPORT,), "Jana").replace(b"<![CDATA[Tlacitko]]>", f"<![CDATA[{caption}]]>".encode())
+        return form_scripts.run_button_script(engine.open_document(form), 0, "", [])
+
+    def test_a_button_attaching_the_pdf_of_the_form_prepares_the_submission_with_it(self):
+        result = self.button(PDF_OF_THE_FORM)
+        self.assertEqual(result["refused"], "VariantToBase64")
+        self.assertEqual(result["prepareSubmission"], {"pdf": True})
+
+    def test_a_confirmation_by_email_is_no_submission(self):
+        result = self.button(PDF_OF_THE_FORM, "Odeslat potvrzení na e-mail")
+        self.assertEqual(result["refused"], "VariantToBase64")
+        self.assertNotIn("prepareSubmission", result)
+
+    def test_other_stops_stay_as_they_were(self):
+        self.assertNotIn("prepareSubmission", self.button("GetDocument().SendData(new Variant(VarStr, 'x'), new SendParam());"))
