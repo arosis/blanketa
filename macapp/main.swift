@@ -80,7 +80,8 @@ final class FormWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUI
     let window: NSWindow
     let webView: WKWebView
     let server = Process()
-    let file: URL?
+    private let serverInput = Pipe()
+    private(set) var file: URL?
     let kind: WindowKind
     var onClose: (() -> Void)?
     var onOpen: ((URL?) -> Void)?
@@ -91,6 +92,7 @@ final class FormWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUI
     private var serverStopRequested = false
     private var pdfBeingSaved: URL?
     private var isSavingPdf = false
+    private var submissionFolder: URL?
 
     init(file: URL?, kind: WindowKind = .document) {
         self.file = file
@@ -131,6 +133,7 @@ final class FormWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUI
         var env = ProcessInfo.processInfo.environment
         env["ZFO_MACSIGN"] = resources.appendingPathComponent("macsign").path
         server.environment = env
+        server.standardInput = serverInput
         if let log = ConfigFolder.appendingHandle(to: "server.log") {
             server.standardError = log
         }
@@ -220,6 +223,23 @@ final class FormWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUI
             }
         case "savePdf":
             if let name = body["name"] as? String { savePdf(name: name, folder: body["folder"] as? String) }
+        case "chooseSubmissionFolder":
+            chooseSubmissionFolder(startingIn: body["folder"] as? String)
+        case "writeSubmissionPdf":
+            if let target = newFileInSubmissionFolder(body["path"], withExtensions: ["pdf"]),
+               !FileManager.default.fileExists(atPath: target.path) || isPdfOfTheOpenForm(target), !isSavingPdf {
+                isSavingPdf = true
+                writePagePdf(to: target)
+            } else {
+                webView.evaluateJavaScript("window.zfoPdfFailed && zfoPdfFailed()")
+            }
+        case "formSavedAs":
+            if let saved = newFileInSubmissionFolder(body["path"], withExtensions: ["zfo", "fo"]),
+               FileManager.default.fileExists(atPath: saved.path) {
+                file = saved
+                window.title = saved.lastPathComponent
+                window.representedURL = saved
+            }
         case "saveAttachment":
             if let files = AttachmentRequest.files(body["files"]) {
                 let intoFolder = body["folder"] as? Bool ?? false
@@ -326,6 +346,41 @@ final class FormWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUI
         operation.view?.frame = webView.bounds
         operation.jobTitle = window.title
         operation.runModal(for: window, delegate: self, didRun: #selector(pagePrintDidFinish(_:success:contextInfo:)), contextInfo: nil)
+    }
+
+    private func tellServer(_ message: String) {
+        guard server.isRunning else { return }
+        try? serverInput.fileHandleForWriting.write(contentsOf: Data((message + "\n").utf8))
+    }
+
+    private func chooseSubmissionFolder(startingIn folder: String?) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Uložit sem"
+        if let folder { panel.directoryURL = URL(fileURLWithPath: folder, isDirectory: true) }
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard let self else { return }
+            self.submissionFolder = response == .OK ? panel.url?.standardizedFileURL : nil
+            let chosen = self.submissionFolder.map { String(data: try! JSONEncoder().encode($0.path), encoding: .utf8)! } ?? "null"
+            self.tellServer("{\"submissionFolder\": \(chosen)}")
+            self.webView.evaluateJavaScript("window.zfoSubmissionFolderChosen && zfoSubmissionFolderChosen(\(chosen))")
+        }
+    }
+
+    private func isPdfOfTheOpenForm(_ pdf: URL) -> Bool {
+        guard let file else { return false }
+        return pdf.path == file.deletingPathExtension().appendingPathExtension("pdf").path
+    }
+
+    private func newFileInSubmissionFolder(_ path: Any?, withExtensions pathExtensions: Set<String>) -> URL? {
+        guard let folder = submissionFolder, let path = path as? String, path.hasPrefix("/") else { return nil }
+        let target = URL(fileURLWithPath: path)
+        guard target.deletingLastPathComponent().path == folder.path,
+              AttachmentRequest.isPlainFileName(target.lastPathComponent),
+              pathExtensions.contains(target.pathExtension.lowercased()) else { return nil }
+        return target
     }
 
     private func savePdf(name: String, folder: String?) {
@@ -625,6 +680,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .separator(),
             formItem("Tisk…", "print", "p"),
             formItem("Uložit jako PDF…", "save-pdf"),
+            formItem("Připravit k odeslání…", "prepare-submission"),
             .separator(),
             NSMenuItem(title: "Zavřít", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"),
         ])

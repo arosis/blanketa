@@ -26,6 +26,7 @@ import certstore
 import codelists
 import crash_report
 import error_report
+import file_names
 import isds_message
 import lookups
 import pdf_form_data
@@ -39,7 +40,7 @@ import update_install
 import zfo_sign
 import zfo_verify
 from zfoengine import api as engine
-from zfoengine import form_scripts, js602
+from zfoengine import form_scripts, js602, submission
 
 ROOT = Path(__file__).resolve().parent
 RESOURCES = Path(getattr(sys, "_MEIPASS", ROOT))
@@ -66,6 +67,9 @@ SESSIONS = {}
 SHOWN_CERTIFICATES_BY_ID = {}
 IMPORTS = {}
 LOCK = threading.Lock()
+HOST_CHOICE = threading.Condition()
+HOST_CHOICE_WAIT = 5
+host_submission_folder = None
 MAX_SESSIONS = 8
 MAX_FILES_PREPARED_TO_SAVE = 4  # of one form; the user may ask for several attachments before a host fetched the first
 PLAIN_TEXT = "text/plain"
@@ -382,7 +386,8 @@ def render_zfo_page(name, blank=False, data=None, lists_waited_for=False):
         "session": session, "file": form_path(name).name if SINGLE_FILE else name, "folder": folder_for_data(name), "empty": False,
         "signatures": zfo_signatures(fo), "page": page_geometry(doc), "colors": field_colors(doc),
         "info": {**form_info(name), "missing_lists": bool(unfilled_lists)},
-        "blank": blank, "buttons": user_buttons(doc), "codes": binds_of_lists_showing_codes(doc)}, fonts=embedded_fonts(doc))
+        "blank": blank, "buttons": user_buttons(doc), "codes": binds_of_lists_showing_codes(doc),
+        "submissionProfiles": submission.submission_profiles(doc)}, fonts=embedded_fonts(doc))
     return html.replace("</head>", OPENING_PLACEHOLDER_STYLE + "</head>", 1).replace("</body>", shell + "</body>", 1)
 
 
@@ -517,6 +522,69 @@ def write_zfo(name, fo, target):
     target.write_bytes(out.getvalue())
 
 
+def submission_info(session):
+    source = form_path(session["name"])
+    return {"zfo": source.name, "pdf": f"{source.stem}.pdf", **submission.recipient(engine.data_element(session["doc"]))}
+
+
+def signed_by_the_user(path):
+    return any(not signature["publisher"] for signature in zfo_signatures(zfo_verify.read_form_fo(path)))
+
+
+def host_chose_submission_folder(folder):
+    global host_submission_folder
+    with HOST_CHOICE:
+        host_submission_folder = Path(folder) if folder else None
+        HOST_CHOICE.notify_all()
+
+
+def folder_the_host_chose(requested):
+    # The host passes the user's choice on its own channel; the page only names which choice it acts on.
+    with HOST_CHOICE:
+        HOST_CHOICE.wait_for(lambda: host_submission_folder == Path(requested), HOST_CHOICE_WAIT)
+        if host_submission_folder != Path(requested):
+            raise ValueError("Složku pro podání vyberte znovu.")
+        return host_submission_folder
+
+
+def prepare_submission(session, folder, keep_signed, with_pdf):
+    folder = folder_the_host_chose(folder)
+    if not folder.is_absolute() or not folder.is_dir():
+        raise ValueError("Složka pro podání neexistuje.")
+    with LOCK:
+        target, saved_in_place = save_submission_form(session, folder, keep_signed)
+        FORMS[session["name"]] = target
+        session.pop("signed_file", None)
+        signatures = zfo_signatures(zfo_verify.read_form_fo(target))
+    saved = folder / target.name if saved_in_place else target
+    if not with_pdf:
+        pdf = None
+    elif saved_in_place:
+        pdf = saved.with_suffix(".pdf")
+    else:
+        pdf = file_names.free_target(folder, f"{target.stem}.pdf")
+    return {"saved": str(saved), "pdf": str(pdf) if pdf else None, "signatures": signatures}
+
+
+def save_submission_form(session, folder, keep_signed):
+    name = session["name"]
+    signed = session.get("signed_file") or form_path(name)
+    keeps_signed_file = keep_signed and signed.is_file() and signed_by_the_user(signed)
+    is_folder_of_the_form = folder.resolve() == form_path(name).parent.resolve()
+    if keeps_signed_file and is_folder_of_the_form and signed.parent.resolve() == folder.resolve():
+        return signed, True
+    if keeps_signed_file:
+        target = file_names.free_target(folder, signed.name)
+        target.write_bytes(signed.read_bytes())
+        return target, False
+    if is_folder_of_the_form:
+        write_form(name, filled_form(session), form_path(name))
+        return form_path(name), True
+    target = file_names.free_target(folder, submission_info(session)["zfo"])
+    write_form(name, filled_form(session), target)
+    return target, False
+
+
 def export_data(session):
     xml = etree.tostring(engine.data_element(session["doc"]), xml_declaration=True, encoding="UTF-8", pretty_print=True)
     return {"name": f"{data_file_stem(session)}-data.xml", "folder": data_file_folder(session), "xml": xml.decode("utf-8")}
@@ -541,6 +609,7 @@ def save_zfo(session, identity_id=None, password=None):
     if identity_id:
         fo = filled_form(session, *certstore.load_identity(identity_id, password))
         target = output_path(name)
+        session["signed_file"] = target
     else:
         fo = filled_form(session)
         target = form_path(name) if SINGLE_FILE else ROOT / "out" / f"{name}-ulozeny{form_path(name).suffix}"
@@ -804,6 +873,17 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_error_message(error)
         return self._send_json(result)
 
+    def _prepare_submission(self, session, body):
+        try:
+            request = json.loads(body or b"{}")
+            if not isinstance(request, dict):
+                raise ValueError("Neplatný požadavek.")
+            result = prepare_submission(session, str(request.get("folder") or ""), request.get("keep_signed") is True,
+                                        request.get("with_pdf") is True)
+        except (LookupError, RuntimeError, ValueError, OSError) as error:
+            return self._send_error_message(error)
+        return self._send_json(result)
+
     def _save_or_print_pdf(self, session, url, body):
         try:
             request = json.loads(body or b"{}")
@@ -931,11 +1011,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._check_addresses(session)
         if url.path == "/settings":
             return self._store_settings(body)
+        if url.path == "/prepare-submission" and "doc" in session:  # outside the lock: it waits for the host's folder
+            return self._prepare_submission(session, body)
         with LOCK:
             if url.path == "/ipc":
                 return self._answer_engine_message(session, body)
             if url.path == "/save":
                 return self._save_zfo(session, url.query, body)
+            if url.path == "/submission" and "doc" in session:
+                return self._send_json(submission_info(session))
             if url.path == "/file-of-field" and "doc" in session:
                 return self._prepare_file_of_field(session, body)
             if url.path in ("/pdf-save", "/pdf-print"):
@@ -955,14 +1039,32 @@ class Handler(BaseHTTPRequestHandler):
         return self._send_not_found()
 
 
-def exit_when_stdin_closes():
+def read_host_messages(descriptor=0):
     # The descriptor is read directly: a windowed Windows build has no sys.stdin object.
+    pending = b""
     try:
-        while os.read(0, 4096):
-            pass
+        while chunk := os.read(descriptor, 4096):
+            *lines, pending = (pending + chunk).split(b"\n")
+            for line in lines:
+                follow_host_message(line)
     except OSError:
+        return False
+    return True
+
+
+def follow_host_message(line):
+    try:
+        message = json.loads(line)
+    except ValueError:
         return
-    os._exit(0)
+    if isinstance(message, dict) and "submissionFolder" in message:
+        folder = message["submissionFolder"]
+        host_chose_submission_folder(folder if isinstance(folder, str) else None)
+
+
+def follow_the_host():
+    if read_host_messages() and os.environ.get("ZFO_WATCH_STDIN"):
+        os._exit(0)
 
 
 def exit_when_parent_changes():
@@ -979,9 +1081,7 @@ class FormServer(ThreadingHTTPServer):
 
 
 def exit_together_with_host_app():
-    if os.environ.get("ZFO_WATCH_STDIN"):
-        exit_when_stdin_closes()
-    else:
+    if not os.environ.get("ZFO_WATCH_STDIN"):
         exit_when_parent_changes()
 
 
@@ -1010,6 +1110,7 @@ def main(args):
             args = args[1:]
         SINGLE_FILE, args = True, args[1:]
         threading.Thread(target=exit_together_with_host_app, daemon=True).start()
+        threading.Thread(target=follow_the_host, daemon=True).start()
     else:
         FORMS.update({path.parent.name: path for path in sorted((ROOT / "samples").glob("*/form.zfo"))})
         FORMS.update({path.stem: path for path in sorted((ROOT / "samples-pdf").glob("*.pdf"))})

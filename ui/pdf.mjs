@@ -389,6 +389,7 @@ const actions = {
   about: () => zfoAbout(),
   'report-error': () => zfoReportError(),
   'check-updates': () => zfoUpdateOffer.report(),
+  'prepare-submission': () => setStatus('Připravit k\u00a0odeslání jde jen formulář ZFO. PDF uložte a\u00a0pošlete úřadu sami.'),
   'save-plain': async () => {
     closeMenus();
     try { await showSavedDocument(await postChangedValues('/pdf-save'), 'Uloženo do'); } catch (error) { setStatus('Chyba: ' + error.message); }

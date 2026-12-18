@@ -54,7 +54,7 @@ class PdfFailure(unittest.TestCase):
     """
 
     def status(self, *args):
-        line = re.search(r"window\.zfoPdfFailed = .*?;\n", ui_source("shell.js")).group(0)
+        line = re.search(r"window\.zfoPdfFailed = .*?\n  \};\n", ui_source("shell.js"), re.S).group(0)
         return json.loads(run_in_node(self.SCRIPT % line, json.dumps(args)))
 
     def test_a_failure_without_a_reason_says_it_once(self):
@@ -922,3 +922,100 @@ class SigningDialogCertificates(unittest.TestCase):
             console.log(JSON.stringify({message: certificates.missingPasswordMessage(), password: certificates.password()}));
         """)
         self.assertEqual(seen, {"message": None, "password": "1234"})
+
+
+@needs_node
+class PreparingASubmission(unittest.TestCase):
+    """Runs the dialog texts of ui/shell.js: what gets saved and where to send it, only from what the form names."""
+    SCRIPT = """
+    const native = process.argv[1] === 'host' ? {} : null;
+    %s
+    console.log(JSON.stringify(submissionDialogText(...JSON.parse(process.argv[2]))));
+    """
+    INFO = {"zfo": "zadost.zfo", "pdf": "zadost.pdf", "databox": None, "subject": None}
+
+    def text(self, info, options=None, host="host"):
+        function = re.search(r"const submissionDialogText = .*?\n  \}\);", ui_source("shell.js"), re.S).group(0)
+        return json.loads(run_in_node(self.SCRIPT % function, host, json.dumps([info, options or {}])))
+
+    def test_a_form_naming_its_office_shows_the_data_box_and_the_subject(self):
+        text = self.text({**self.INFO, "databox": "5ffu6xk", "subject": "Oznámení o nástupu do zaměstnání"})
+        self.assertEqual(text["recipient"], [{"label": "Datová schránka úřadu", "value": "5ffu6xk"},
+                                             {"label": "Předmět", "value": "Oznámení o nástupu do zaměstnání"}])
+        self.assertEqual(text["how"], "Pošlete ho z\u00a0Datovky nebo z\u00a0webu datové schránky.")
+
+    def test_a_form_naming_nobody_gets_the_general_way(self):
+        text = self.text(self.INFO)
+        self.assertEqual(text["recipient"], [])
+        self.assertEqual(text["how"], "Pošlete podání úřadu, kterému je formulář určen: datovou schránkou z\u00a0Datovky "
+                                      "nebo z\u00a0webu datové schránky, nebo ho nahrajte na portál úřadu.")
+
+    def test_the_pdf_is_ticked_only_when_the_form_attaches_it(self):
+        attached = self.text(self.INFO, {"pdfFromForm": True})["files"]
+        offered = self.text(self.INFO)["files"]
+        self.assertEqual([(file["name"], file["checked"]) for file in attached], [("zadost.zfo", True), ("zadost.pdf", True)])
+        self.assertEqual(attached[1]["note"], "formulář ho k\u00a0podání přikládá")
+        self.assertEqual((offered[1]["checked"], offered[1]["note"]), (False, "PDF formuláře"))
+
+    def test_problems_and_a_signature_older_than_the_changes_are_said(self):
+        text = self.text(self.INFO, {"problems": 2, "signedChanged": True})
+        self.assertEqual(text["warnings"], [
+            "Formulář má nevyplněná povinná pole nebo chyby, jsou vyznačené ve formuláři. Uložit ho můžete i\u00a0tak.",
+            "Formulář jste po podpisu změnili. Podepište ho znovu tlačítkem „Podepsat a\u00a0uložit“, jinak se uloží bez podpisu."])
+        self.assertTrue(text["signAgain"])
+        self.assertEqual(self.text(self.INFO)["warnings"], [])
+
+    def test_without_a_host_the_form_is_saved_where_it_is(self):
+        self.assertEqual(self.text(self.INFO)["save"], "Vybrat složku a uložit")
+        self.assertEqual(self.text(self.INFO, host="none")["save"], "Uložit formulář")
+
+    def test_a_cancelled_folder_saves_nothing(self):
+        handler = re.search(r"window\.zfoSubmissionFolderChosen = .*?\n  \};", ui_source("shell.js"), re.S).group(0)
+        script = ("const window = globalThis, posted = []; let status = '';"
+                  "const setStatus = text => { status = text; }; const fetch = () => posted.push('fetch');"
+                  "%s\nzfoSubmissionFolderChosen(null).then(() => console.log(JSON.stringify([status, posted])));")
+        self.assertEqual(json.loads(run_in_node(script % handler)), ["Podání se neuložilo, složku jste nevybrali.", []])
+
+    def test_a_pdf_the_host_did_not_write_ends_the_prepared_submission(self):
+        handlers = re.search(r"let folderOfThePreparedSubmission = null;.*?\n  window\.zfoPdfFailed = .*?\n  \};\n", ui_source("shell.js"), re.S).group(0)
+        script = ("const window = globalThis; let status = ''; const setStatus = text => { status = text; };"
+                  "const savedStatus = (text, path) => { status = `${text} ${path}`; };"
+                  "%s\nfolderOfThePreparedSubmission = '/podani'; zfoPdfFailed(); zfoPdfSaved('/jinde/x.pdf');"
+                  "console.log(JSON.stringify(status));")
+        self.assertEqual(json.loads(run_in_node(script % handlers)), "PDF uloženo do /jinde/x.pdf")
+
+    def test_the_menu_the_send_buttons_and_the_stopped_scripts_open_it(self):
+        page = ui_source("shell.js")
+        self.assertIn("'prepare-submission': () => prepareSubmission(),", page)
+        self.assertIn("if ((pageData.submissionProfiles ?? []).includes(args[0])) { prepareSubmission(); return; }", page)
+        self.assertIn("if (answer?.prepareSubmission) prepareSubmission();", page)
+        self.assertLess(page.index("if (result.prepareSubmission) {"), page.index("if (result.refused) {"))
+        self.assertNotIn("není na Macu podporováno", page)
+        self.assertIn("'prepare-submission': () => setStatus('Připravit k\\u00a0odeslání jde jen formulář ZFO. PDF uložte a\\u00a0pošlete úřadu sami.'),",
+                      ui_source("pdf.mjs"))
+        save_menu = re.search(r'data-menu-list="save".*?</div>', ui_source("shell.html"), re.S).group(0)
+        self.assertIn('<button data-action="prepare-submission">Připravit k odeslání…</button>', save_menu)
+
+
+@needs_node
+class AFailedCheck(unittest.TestCase):
+    """Runs the message loop of ui/shell.js: a check the engine could not run still ends the waiting for it."""
+    SCRIPT = """
+    const window = globalThis, GlobalVars = {handlers_active: 0}, SESSION = 'x', INFO_MESSAGE = 'info', ready = true;
+    const REFRESHES = new Set(), newestRefresh = new Map(), status = {textContent: ''};
+    let messages = 0, refusedValue = null, checkWaiter = null;
+    const enqueue = task => task(), gtk_handler_finished = () => {}, fitPage = () => {}, noteChange = () => {};
+    const setStatus = text => { status.textContent = text; };
+    const DOMParser = class { parseFromString(text) { return {body: {textContent: text}}; } };
+    const fetch = async () => ({ok: true, json: async () => [
+      {type: 'javascript', data: 'void 0'},
+      {type: 'gtk', info_area: 'message_area', info_type: 'error', data: {to_display: 'check_form: chyba'}}]});
+    %s
+    const runCheck = () => new Promise(resolve => { checkWaiter = resolve; window.send(JSON.stringify({type: 'check_form', data: ''})); });
+    const timeout = new Promise(resolve => setTimeout(() => resolve('still waiting'), 500));
+    Promise.race([runCheck(), timeout]).then(found => console.log(JSON.stringify([found, status.textContent])));
+    """
+
+    def test_the_waiting_ends_without_problems_and_the_error_stays_shown(self):
+        loop = re.search(r"  window\.send = message => \{.*?\n  \};", ui_source("shell.js"), re.S).group(0)
+        self.assertEqual(json.loads(run_in_node(self.SCRIPT % loop)), [None, "check_form: chyba"])

@@ -394,6 +394,8 @@ def perform_click(document, msg_data):
       break
   
   changed = {"changed": form_scripts.serialized_data(document) != data_before}
+  if any(getattr(event, "is_submission", False) for event in events):
+    changed["prepareSubmission"] = True
   responses = _construct_web_response("perform_click_action_callback(%s)" % json.dumps(changed))
   for msg in msgs:
     responses += _construct_gtk_info_response(msg[1]+'-'+msg[2], area="message_area", type=msg[0])    

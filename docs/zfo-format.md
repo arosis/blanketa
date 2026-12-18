@@ -243,7 +243,7 @@ Na čem se zastavují tlačítka stažených veřejných formulářů (první za
 
 | Kde se skript zastaví | Tlačítek | Co formulář chtěl | Co se dozví uživatel |
 |---|---|---|---|
-| `VariantToBase64` | 382 | přiložit své PDF k odeslání nebo k potvrzení e-mailem | že to Blanketa neumí, formulář má uložit a podat e-mailem nebo datovou schránkou a PDF uloží příkazem Uložit jako PDF |
+| `VariantToBase64` | 382 | přiložit své PDF k odeslání nebo k potvrzení e-mailem | u odeslání dialog Připravit podání s formulářem i jeho PDF; u tlačítka, jehož popisek zmiňuje e-mail (potvrzení), že to Blanketa neumí |
 | `Base64ToVariant` | 192 | uložit odeslanou žádost a data z portálu | že to Blanketa neumí |
 | `SendData` na jinou adresu | 236 | stáhnout tiskopis nebo potvrzení ze serveru úřadu, nebo mu poslat přílohy formuláře (50) | že spojení se serverem úřadu Blanketa formulářům nedovolí a jak formulář podat |
 | `CleanForm` | 90 | vytisknout prázdný formulář | že z tlačítka se tiskne jen vyplněný formulář |
@@ -253,6 +253,13 @@ Na čem se zastavují tlačítka stažených veřejných formulářů (první za
 | `SetSubformResult`, `OpenSubform` | 35 | otevřít nebo zavřít podformulář | že podformuláře Blanketa neumí |
 | `ChooseCertEx` | 26 | podepsat data z formuláře | že formulář se v Blanketě podepisuje tlačítkem Podepsat a uložit |
 | ostatní | 36 | různé; většinou chyba nebo chybějící funkce ve skriptu formuláře | název funkce nebo důvod |
+
+Tlačítka, která volají odesílací profil formuláře (`SendAppEvent(submit, …)` s profilem `fm:submit` metody `soap`,
+`http`, `govtalk` nebo `email`, kromě odhlášení z datové schránky a profilů `save_*` a `load_*`), také otevřou
+Připravit podání. Dialog ukáže, co se uloží, a adresáta jen tehdy, když ho formulář sám nese v obálce datové zprávy
+(`dbIDRecipient` a `dmAnnotation` v jmenném prostoru `http://isds.czechpoint.cz/…`); jinak obecný postup. Po výběru
+složky se do ní uloží formulář (podepsaný beze změny od podpisu se zkopíruje bajt po bajtu) a případně jeho PDF
+a uložený formulář se stane otevřeným. Blanketa sama nic neodesílá.
 
 Skriptová knihovna Form Filleru (`JSInterpret.dll`) registruje 331 názvů funkcí, objektů a jejich vlastností. Ty, které v první tabulce nejsou, Blanketa skriptům nenabízí. Funkce použitelné ve výrazech XPath (výpočty a podmínky polí) jsou jiná sada a popisuje je oddíl 4.
 

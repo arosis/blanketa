@@ -15,6 +15,7 @@ from ctypes import wintypes
 from pathlib import Path
 
 import error_report
+from file_names import free_target, is_plain_file_name
 
 FROZEN = hasattr(sys, "_MEIPASS")
 IS_WINDOWS = sys.platform == "win32"
@@ -137,20 +138,6 @@ def attachment_url_is_allowed(url):
     return isinstance(url, str) and ATTACHMENT_URL.fullmatch(url) is not None
 
 
-def is_plain_file_name(name):
-    return isinstance(name, str) and name not in ("", ".", "..") and not any(character in name for character in "/\\:\0")
-
-
-def free_target(folder, name):
-    if not is_plain_file_name(name):
-        raise ValueError(f"unsafe file name {name!r}")
-    stem, suffix = Path(name).stem, Path(name).suffix
-    candidate, copy_number = folder / name, 2
-    while candidate.exists():
-        candidate, copy_number = folder / f"{stem} ({copy_number}){suffix}", copy_number + 1
-    return candidate
-
-
 def write_downloaded(url, target):
     with urllib.request.urlopen(url, timeout=ATTACHMENT_DOWNLOAD_SECONDS) as response:  # noqa: S310 - only our own server
         partial = target.with_name(target.name + ".part")
@@ -238,6 +225,7 @@ class Bridge:
 
     def __init__(self, app, form):
         self._app, self._form = app, form
+        self._submission_folder = None
 
     def _is_showing_form_server(self, window):
         return (window.get_current_url() or "").startswith(self._form.home)
@@ -277,9 +265,10 @@ class Bridge:
                 target = completed
                 break
             folder, name = str(completed.parent), completed.name
-        if target is None:
-            return
+        if target is not None:
+            self._print_pdf(window, target)
 
+    def _print_pdf(self, window, target):
         def report(saved):
             if saved:
                 window.evaluate_js(f"window.zfoPdfSaved && zfoPdfSaved({json.dumps(str(target))})")
@@ -294,6 +283,44 @@ class Bridge:
             print_page_to_pdf(window, target, report_off_the_gui_thread)
         except Exception:
             report_off_the_gui_thread(False)
+
+    def _choose_submission_folder(self, window, request):
+        chosen = window.create_file_dialog(self._app.webview.FileDialog.FOLDER, directory=request.get("folder") or "")
+        self._submission_folder = Path(chosen if isinstance(chosen, str) else chosen[0]) if chosen else None
+        folder = json.dumps(str(self._submission_folder)) if self._submission_folder else "null"
+        self._tell_server(f'{{"submissionFolder": {folder}}}')
+        window.evaluate_js(f"window.zfoSubmissionFolderChosen && zfoSubmissionFolderChosen({folder})")
+
+    def _tell_server(self, message):
+        try:
+            self._form.server.stdin.write(message.encode() + b"\n")
+            self._form.server.stdin.flush()
+        except (OSError, ValueError):
+            pass
+
+    def _is_new_file_in_submission_folder(self, path, suffixes):
+        if self._submission_folder is None or not isinstance(path, str):
+            return False
+        target = Path(path)
+        return (target.parent == self._submission_folder and is_plain_file_name(target.name)
+                and target.suffix.lower() in suffixes)
+
+    def _write_submission_pdf(self, window, request):
+        path = request.get("path")
+        if self._is_new_file_in_submission_folder(path, (".pdf",)) and (
+                not Path(path).exists() or self._is_pdf_of_the_open_form(Path(path))):
+            self._print_pdf(window, Path(path))
+        else:
+            window.evaluate_js("window.zfoPdfFailed && zfoPdfFailed()")
+
+    def _is_pdf_of_the_open_form(self, path):
+        return self._form.path is not None and path == self._form.path.with_suffix(".pdf")
+
+    def _rename_after_submission(self, window, request):
+        path = request.get("path")
+        if self._is_new_file_in_submission_folder(path, (".zfo", ".fo")) and Path(path).is_file():
+            self._form.path = Path(path)
+            window.set_title(self._form.path.name)
 
     def _save_attachments(self, window, request):
         files = request.get("files")
@@ -353,6 +380,12 @@ class Bridge:
             self._save_pdf_from_dialog(window, msg)
         elif action == "saveAttachment":
             self._save_attachments(window, msg)
+        elif action == "chooseSubmissionFolder":
+            self._choose_submission_folder(window, msg)
+        elif action == "writeSubmissionPdf":
+            self._write_submission_pdf(window, msg)
+        elif action == "formSavedAs":
+            self._rename_after_submission(window, msg)
         elif action == "installUpdate":
             self._app.install_update(window)
         elif action == "close":
@@ -535,6 +568,7 @@ class DesktopApp:
                 MenuSeparator(),
                 page_action("Tisk… (Ctrl+P)", "print"),
                 page_action("Uložit jako PDF…", "save-pdf"),
+                page_action("Připravit k odeslání…", "prepare-submission"),
             ]),
             Menu("Formulář", [
                 page_action("Přepočítat hodnoty (F9)", "recalc"),
