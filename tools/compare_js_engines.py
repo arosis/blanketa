@@ -86,7 +86,7 @@ def run_in_js602(doc, source, path, answers):
     def birth_number_valid(text):
         return remembered("RCCheck", text, is_birth_number(text))
 
-    is_birth_number, js602._birth_number_valid = js602._birth_number_valid, birth_number_valid
+    is_birth_number, js602.birth_number_valid = js602.birth_number_valid, birth_number_valid
     try:
         result = js602.evaluate(
             doc.script_interpreter(), source,
@@ -100,7 +100,7 @@ def run_in_js602(doc, source, path, answers):
     except js602.Unsupported as unsupported:
         outcome = ["unsupported", str(unsupported)]
     finally:
-        js602._birth_number_valid = is_birth_number
+        js602.birth_number_valid = is_birth_number
     return {"source": source, "path": path, "asked": asked, "outcome": outcome}
 
 

@@ -2624,8 +2624,8 @@ def is_script(value):
   return value.lstrip().startswith("{") and _SCRIPT_MARK.search(value) is not None
 
 
-def _birth_number_valid(text):
-  # As the RCCheck of expressions in xpath_ext: 9 or 10 digits, divisible by 11.
+def birth_number_valid(text):
+  # RCCheck of form scripts and XPath expressions alike: 9 or 10 digits, divisible by 11.
   digits = text.replace("/", "").strip()
   return digits.isascii() and digits.isdigit() and 9 <= len(digits) <= 10 and int(digits) % 11 == 0
 
@@ -2671,7 +2671,7 @@ def evaluate(interpreter, source, data_xpath, current_path="", list_item=None):
     "GetDocument": NativeFunction(lambda this, args: document),
     "Result": NativeFunction(result),
     "DbgLog": NativeFunction(lambda this, args: UNDEFINED),
-    "RCCheck": NativeFunction(lambda this, args: _birth_number_valid(to_string(args[0] if args else UNDEFINED))),
+    "RCCheck": NativeFunction(lambda this, args: birth_number_valid(to_string(args[0] if args else UNDEFINED))),
   })
   return results[-1] if results else None
 
@@ -2894,7 +2894,7 @@ def run_form_action(interpreter, source, host):
     "MessageBox": native(message_box),
     "DbgLog": native(lambda *_: UNDEFINED),
     "EvalXPath": native(xpath_in_data),
-    "RCCheck": native(lambda value=UNDEFINED, *_: _birth_number_valid(text(value))),
+    "RCCheck": native(lambda value=UNDEFINED, *_: birth_number_valid(text(value))),
     "GetNamedParam": native(lambda name=UNDEFINED, *_: named_parameters.get(text(name), "")),
     "SetNamedParam": native(lambda name=UNDEFINED, value=UNDEFINED, *_: host.set_named_parameter(text(name), text(value)) or UNDEFINED),
     "GetCustomItem": native(lambda *_: ""),

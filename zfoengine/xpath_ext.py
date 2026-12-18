@@ -119,19 +119,12 @@ class ExtendedXpathEvaluator:
       return len(str(elem))
     
   def RCCheck(self, context, rc):
-    '''
-    "Rodne cislo" check - must have 9 or 10 digits and be dividable by 11
-    '''
-    rc = rc.replace('/', '').strip()
-    if (len(rc) < 9) or (len(rc)>10):
-      log.debug("RCCheck failed - has less than 9 or more than 10 digits")
-      return False
-    rc = int(rc)
-    if rc%11:
-      log.debug("RCCheck failed - not dividable by 11")
-      return False
-    return True
-    
+    # zfoengine: ČSSZ forms check the field itself, RCCheck(DataXpath(.)), which XPath hands over as a node-set
+    if isinstance(rc, list):
+      rc = rc[0] if rc else ""
+    if etree.iselement(rc):
+      rc = rc.xpath("string(.)")
+    return js602.birth_number_valid(js602.number_text(rc) if isinstance(rc, float) else str(rc))
     
   
   def GetListItemData(self, context, list_name, data_xpath, attr=None, elem=None):    

@@ -217,8 +217,8 @@ class FormExpressions(unittest.TestCase):
 
     def test_failed_button_does_not_open_the_way_for_calculations(self):
         doc = engine.open_document((FORM_WITH_CALCULATION % ("<a/>", "1")).encode())
-        with self.assertRaises(ValueError):
-            doc.perform_click_action("RCCheck(neni-cislo)")
+        with self.assertRaises(etree.XPathEvalError):
+            doc.perform_click_action("GetListItemData('zadny-seznam', ., '@value')")
         self.assertFalse(doc.user_action_running)
 
     def test_form_template_cannot_read_a_file(self):
