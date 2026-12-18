@@ -1,9 +1,15 @@
 """Preparing a form for submission: which buttons send it, whom the form names, and what gets saved."""
+import shutil
+import tempfile
 import unittest
+import zipfile
+from pathlib import Path
+from unittest import mock
 
 from lxml import etree
-from support import ROOT  # noqa: F401 - puts the project on the path
+from support import ROOT, page_data
 
+import app
 from zfoengine import submission
 
 FM = "http://software602.cz/forms"
@@ -87,3 +93,57 @@ class EmailConfirmation(unittest.TestCase):
         self.assertTrue(submission.is_email_confirmation("Potvrzení na EMAIL"))
         self.assertFalse(submission.is_email_confirmation("Odeslat žádost"))
         self.assertFalse(submission.is_email_confirmation(""))
+
+
+class PreparingOnTheServer(unittest.TestCase):
+    def setUp(self):
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.source = Path(home.name) / "zadost.zfo"
+        shutil.copy(ROOT / "samples/cssz-onz/form.zfo", self.source)
+        self.folder = Path(home.name) / "podani"
+        self.folder.mkdir()
+        for patcher in (mock.patch.dict(app.FORMS, {"zadost": self.source}), mock.patch.object(app, "SINGLE_FILE", True)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.page = page_data(app.render_zfo_page("zadost"))
+        self.session = app.SESSIONS[self.page["session"]]
+
+    def prepare(self, keep_signed=False, with_pdf=True, folder=None):
+        return app.prepare_submission(self.session, str(folder or self.folder), keep_signed, with_pdf)
+
+    def test_info_names_the_files_and_the_recipient(self):
+        self.assertEqual(app.submission_info(self.session),
+                         {"zfo": "zadost.zfo", "pdf": "zadost.pdf", "databox": "5ffu6xk",
+                          "subject": "Oznámení o nástupu do zaměstnání"})
+
+    def test_the_form_is_saved_into_the_folder_and_becomes_the_open_form(self):
+        result = self.prepare()
+        self.assertEqual(Path(result["saved"]), self.folder / "zadost.zfo")
+        self.assertEqual(Path(result["pdf"]), self.folder / "zadost.pdf")
+        self.assertFalse((self.folder / "zadost.pdf").exists())
+        self.assertEqual(app.form_path("zadost"), self.folder / "zadost.zfo")
+        self.assertEqual(zipfile.ZipFile(result["saved"]).read("form.fo"), app.filled_form(self.session))
+        self.assertEqual(result["signatures"], app.zfo_signatures(app.filled_form(self.session)))
+
+    def test_nothing_in_the_folder_is_overwritten(self):
+        (self.folder / "zadost.zfo").write_bytes(b"x")
+        (self.folder / "zadost.pdf").write_bytes(b"y")
+        result = self.prepare()
+        self.assertEqual(Path(result["saved"]).name, "zadost (2).zfo")
+        self.assertEqual(Path(result["pdf"]).name, "zadost (2).pdf")
+        self.assertEqual((self.folder / "zadost.zfo").read_bytes(), b"x")
+
+    def test_a_form_signed_since_its_last_change_is_copied_byte_for_byte(self):
+        result = self.prepare(keep_signed=True, with_pdf=False)
+        self.assertEqual(Path(result["saved"]).read_bytes(), self.source.read_bytes())
+        self.assertIsNone(result["pdf"])
+
+    def test_a_folder_that_does_not_exist_is_refused(self):
+        for folder in (self.folder / "nic", Path("relativni")):
+            with self.assertRaises(ValueError):
+                self.prepare(folder=folder)
+        self.assertEqual(app.form_path("zadost"), self.source)
+
+    def test_page_data_lists_the_submission_profiles(self):
+        self.assertEqual(self.page["submissionProfiles"], ["govtalk_send", "CreateMessage"])

@@ -26,6 +26,7 @@ import certstore
 import codelists
 import crash_report
 import error_report
+import file_names
 import isds_message
 import lookups
 import pdf_form_data
@@ -39,7 +40,7 @@ import update_install
 import zfo_sign
 import zfo_verify
 from zfoengine import api as engine
-from zfoengine import form_scripts, js602
+from zfoengine import form_scripts, js602, submission
 
 ROOT = Path(__file__).resolve().parent
 RESOURCES = Path(getattr(sys, "_MEIPASS", ROOT))
@@ -382,7 +383,8 @@ def render_zfo_page(name, blank=False, data=None, lists_waited_for=False):
         "session": session, "file": form_path(name).name if SINGLE_FILE else name, "folder": folder_for_data(name), "empty": False,
         "signatures": zfo_signatures(fo), "page": page_geometry(doc), "colors": field_colors(doc),
         "info": {**form_info(name), "missing_lists": bool(unfilled_lists)},
-        "blank": blank, "buttons": user_buttons(doc), "codes": binds_of_lists_showing_codes(doc)}, fonts=embedded_fonts(doc))
+        "blank": blank, "buttons": user_buttons(doc), "codes": binds_of_lists_showing_codes(doc),
+        "submissionProfiles": submission.submission_profiles(doc)}, fonts=embedded_fonts(doc))
     return html.replace("</head>", OPENING_PLACEHOLDER_STYLE + "</head>", 1).replace("</body>", shell + "</body>", 1)
 
 
@@ -515,6 +517,28 @@ def write_zfo(name, fo, target):
                 info, data = stamped_with_saving_time(info), fo
             saved.writestr(info, data, compress_type=info.compress_type)
     target.write_bytes(out.getvalue())
+
+
+def submission_info(session):
+    stem = form_path(session["name"]).stem
+    return {"zfo": f"{stem}.zfo", "pdf": f"{stem}.pdf", **submission.recipient(engine.data_element(session["doc"]))}
+
+
+def prepare_submission(session, folder, keep_signed, with_pdf):
+    folder = Path(folder)
+    if not folder.is_absolute() or not folder.is_dir():
+        raise ValueError("Složka pro podání neexistuje.")
+    name, info = session["name"], submission_info(session)
+    target = file_names.free_target(folder, info["zfo"])
+    if keep_signed:
+        target.write_bytes(form_path(name).read_bytes())
+        fo = zfo_verify.read_form_fo(target)
+    else:
+        fo = filled_form(session)
+        write_form(name, fo, target)
+    FORMS[name] = target
+    pdf = file_names.free_target(folder, info["pdf"]) if with_pdf else None
+    return {"saved": str(target), "pdf": str(pdf) if pdf else None, "signatures": zfo_signatures(fo)}
 
 
 def export_data(session):
@@ -804,6 +828,17 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_error_message(error)
         return self._send_json(result)
 
+    def _prepare_submission(self, session, body):
+        try:
+            request = json.loads(body or b"{}")
+            if not isinstance(request, dict):
+                raise ValueError("Neplatný požadavek.")
+            result = prepare_submission(session, str(request.get("folder") or ""), request.get("keep_signed") is True,
+                                        request.get("with_pdf") is True)
+        except (LookupError, RuntimeError, ValueError, OSError) as error:
+            return self._send_error_message(error)
+        return self._send_json(result)
+
     def _save_or_print_pdf(self, session, url, body):
         try:
             request = json.loads(body or b"{}")
@@ -936,6 +971,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._answer_engine_message(session, body)
             if url.path == "/save":
                 return self._save_zfo(session, url.query, body)
+            if url.path == "/submission" and "doc" in session:
+                return self._send_json(submission_info(session))
+            if url.path == "/prepare-submission" and "doc" in session:
+                return self._prepare_submission(session, body)
             if url.path == "/file-of-field" and "doc" in session:
                 return self._prepare_file_of_field(session, body)
             if url.path in ("/pdf-save", "/pdf-print"):
