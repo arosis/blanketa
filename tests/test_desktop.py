@@ -332,6 +332,18 @@ class DesktopSubmission(unittest.TestCase):
         self.choose(None)
         self.window.evaluate_js.assert_called_once_with("window.zfoSubmissionFolderChosen && zfoSubmissionFolderChosen(null)")
 
+    def server_input(self):
+        return b"".join(call.args[0] for call in self.bridge._form.server.stdin.write.call_args_list)
+
+    def test_the_chosen_folder_reaches_the_server_before_the_page(self):
+        self.window.evaluate_js.side_effect = lambda _: self.assertTrue(self.server_input())
+        self.choose((str(self.folder),))
+        self.assertEqual(self.server_input(), (json.dumps({"submissionFolder": str(self.folder)}) + "\n").encode())
+
+    def test_a_cancelled_choice_also_reaches_the_server(self):
+        self.choose(None)
+        self.assertEqual(self.server_input(), b'{"submissionFolder": null}\n')
+
     def test_the_chosen_folder_reaches_the_page(self):
         self.choose((str(self.folder),))
         self.window.evaluate_js.assert_called_once_with(

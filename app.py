@@ -67,6 +67,9 @@ SESSIONS = {}
 SHOWN_CERTIFICATES_BY_ID = {}
 IMPORTS = {}
 LOCK = threading.Lock()
+HOST_CHOICE = threading.Condition()
+HOST_CHOICE_WAIT = 5
+host_submission_folder = None
 MAX_SESSIONS = 8
 MAX_FILES_PREPARED_TO_SAVE = 4  # of one form; the user may ask for several attachments before a host fetched the first
 PLAIN_TEXT = "text/plain"
@@ -528,8 +531,24 @@ def signed_by_the_user(path):
     return any(not signature["publisher"] for signature in zfo_signatures(zfo_verify.read_form_fo(path)))
 
 
+def host_chose_submission_folder(folder):
+    global host_submission_folder
+    with HOST_CHOICE:
+        host_submission_folder = Path(folder) if folder else None
+        HOST_CHOICE.notify_all()
+
+
+def folder_the_host_chose(requested):
+    # The host passes the user's choice on its own channel; the page only names which choice it acts on.
+    with HOST_CHOICE:
+        HOST_CHOICE.wait_for(lambda: host_submission_folder == Path(requested), HOST_CHOICE_WAIT)
+        if host_submission_folder != Path(requested):
+            raise ValueError("Složku pro podání vyberte znovu.")
+        return host_submission_folder
+
+
 def prepare_submission(session, folder, keep_signed, with_pdf):
-    folder = Path(folder)
+    folder = folder_the_host_chose(folder)
     if not folder.is_absolute() or not folder.is_dir():
         raise ValueError("Složka pro podání neexistuje.")
     name, info = session["name"], submission_info(session)
@@ -1005,14 +1024,32 @@ class Handler(BaseHTTPRequestHandler):
         return self._send_not_found()
 
 
-def exit_when_stdin_closes():
+def read_host_messages(descriptor=0):
     # The descriptor is read directly: a windowed Windows build has no sys.stdin object.
+    pending = b""
     try:
-        while os.read(0, 4096):
-            pass
+        while chunk := os.read(descriptor, 4096):
+            *lines, pending = (pending + chunk).split(b"\n")
+            for line in lines:
+                follow_host_message(line)
     except OSError:
+        return False
+    return True
+
+
+def follow_host_message(line):
+    try:
+        message = json.loads(line)
+    except ValueError:
         return
-    os._exit(0)
+    if isinstance(message, dict) and "submissionFolder" in message:
+        folder = message["submissionFolder"]
+        host_chose_submission_folder(folder if isinstance(folder, str) else None)
+
+
+def follow_the_host():
+    if read_host_messages() and os.environ.get("ZFO_WATCH_STDIN"):
+        os._exit(0)
 
 
 def exit_when_parent_changes():
@@ -1029,9 +1066,7 @@ class FormServer(ThreadingHTTPServer):
 
 
 def exit_together_with_host_app():
-    if os.environ.get("ZFO_WATCH_STDIN"):
-        exit_when_stdin_closes()
-    else:
+    if not os.environ.get("ZFO_WATCH_STDIN"):
         exit_when_parent_changes()
 
 
@@ -1060,6 +1095,7 @@ def main(args):
             args = args[1:]
         SINGLE_FILE, args = True, args[1:]
         threading.Thread(target=exit_together_with_host_app, daemon=True).start()
+        threading.Thread(target=follow_the_host, daemon=True).start()
     else:
         FORMS.update({path.parent.name: path for path in sorted((ROOT / "samples").glob("*/form.zfo"))})
         FORMS.update({path.stem: path for path in sorted((ROOT / "samples-pdf").glob("*.pdf"))})

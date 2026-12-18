@@ -80,6 +80,7 @@ final class FormWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUI
     let window: NSWindow
     let webView: WKWebView
     let server = Process()
+    private let serverInput = Pipe()
     private(set) var file: URL?
     let kind: WindowKind
     var onClose: (() -> Void)?
@@ -132,6 +133,7 @@ final class FormWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUI
         var env = ProcessInfo.processInfo.environment
         env["ZFO_MACSIGN"] = resources.appendingPathComponent("macsign").path
         server.environment = env
+        server.standardInput = serverInput
         if let log = ConfigFolder.appendingHandle(to: "server.log") {
             server.standardError = log
         }
@@ -344,6 +346,11 @@ final class FormWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUI
         operation.runModal(for: window, delegate: self, didRun: #selector(pagePrintDidFinish(_:success:contextInfo:)), contextInfo: nil)
     }
 
+    private func tellServer(_ message: String) {
+        guard server.isRunning else { return }
+        try? serverInput.fileHandleForWriting.write(contentsOf: Data((message + "\n").utf8))
+    }
+
     private func chooseSubmissionFolder(startingIn folder: String?) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
@@ -355,6 +362,7 @@ final class FormWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUI
             guard let self else { return }
             self.submissionFolder = response == .OK ? panel.url?.standardizedFileURL : nil
             let chosen = self.submissionFolder.map { String(data: try! JSONEncoder().encode($0.path), encoding: .utf8)! } ?? "null"
+            self.tellServer("{\"submissionFolder\": \(chosen)}")
             self.webView.evaluateJavaScript("window.zfoSubmissionFolderChosen && zfoSubmissionFolderChosen(\(chosen))")
         }
     }

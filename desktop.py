@@ -288,7 +288,15 @@ class Bridge:
         chosen = window.create_file_dialog(self._app.webview.FileDialog.FOLDER, directory=request.get("folder") or "")
         self._submission_folder = Path(chosen if isinstance(chosen, str) else chosen[0]) if chosen else None
         folder = json.dumps(str(self._submission_folder)) if self._submission_folder else "null"
+        self._tell_server(f'{{"submissionFolder": {folder}}}')
         window.evaluate_js(f"window.zfoSubmissionFolderChosen && zfoSubmissionFolderChosen({folder})")
+
+    def _tell_server(self, message):
+        try:
+            self._form.server.stdin.write(message.encode() + b"\n")
+            self._form.server.stdin.flush()
+        except (OSError, ValueError):
+            pass
 
     def _is_new_file_in_submission_folder(self, path, suffixes):
         if self._submission_folder is None or not isinstance(path, str):

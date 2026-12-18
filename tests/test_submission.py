@@ -1,6 +1,9 @@
 """Preparing a form for submission: which buttons send it, whom the form names, and what gets saved."""
+import json
+import os
 import shutil
 import tempfile
+import threading
 import unittest
 import zipfile
 from datetime import datetime
@@ -115,7 +118,36 @@ class PreparingOnTheServer(unittest.TestCase):
         self.session = app.SESSIONS[self.page["session"]]
 
     def prepare(self, keep_signed=False, with_pdf=True, folder=None):
+        app.host_chose_submission_folder(str(folder or self.folder))
         return app.prepare_submission(self.session, str(folder or self.folder), keep_signed, with_pdf)
+
+    def test_a_folder_the_host_did_not_choose_is_refused(self):
+        app.host_chose_submission_folder(None)
+        other = self.folder.parent / "jinam"
+        other.mkdir()
+        for chosen in (None, str(self.folder)):
+            with self.subTest(chosen=chosen):
+                app.host_chose_submission_folder(chosen)
+                with mock.patch.object(app, "HOST_CHOICE_WAIT", 0.01), self.assertRaisesRegex(ValueError, "Složku pro podání"):
+                    app.prepare_submission(self.session, str(other), False, True)
+                self.assertEqual(list(other.iterdir()), [])
+        self.assertEqual(app.form_path("zadost"), self.source)
+
+    def test_the_host_tells_the_server_its_choice_on_its_own_line(self):
+        read, write = os.pipe()
+        os.write(write, (json.dumps({"submissionFolder": str(self.folder)}) + "\n").encode())
+        os.write(write, b"not json\n" + json.dumps({"submissionFolder": None}).encode()[:5])
+        os.close(write)
+        with mock.patch.object(app, "host_chose_submission_folder") as chose:
+            app.read_host_messages(read)
+        os.close(read)
+        chose.assert_called_once_with(str(self.folder))
+
+    def test_a_choice_arriving_a_moment_late_is_waited_for(self):
+        app.host_chose_submission_folder(None)
+        threading.Timer(0.05, app.host_chose_submission_folder, (str(self.folder),)).start()
+        result = app.prepare_submission(self.session, str(self.folder), False, False)
+        self.assertEqual(Path(result["saved"]), self.folder / "zadost.zfo")
 
     def test_info_names_the_files_and_the_recipient(self):
         self.assertEqual(app.submission_info(self.session),
@@ -183,6 +215,7 @@ class PreparingOnTheServer(unittest.TestCase):
         with mock.patch.dict(app.FORMS, {"prosty": plain}):
             session = app.SESSIONS[page_data(app.render_zfo_page("prosty"))["session"]]
             self.assertEqual(app.submission_info(session)["zfo"], "prostý.fo")
+            app.host_chose_submission_folder(str(self.folder))
             saved = Path(app.prepare_submission(session, str(self.folder), False, False)["saved"])
         self.assertEqual(saved.name, "prostý.fo")
         self.assertFalse(zipfile.is_zipfile(saved))
