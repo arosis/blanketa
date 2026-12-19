@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import unittest
+from unittest import mock
 
 from asn1crypto import tsp
 from cryptography import x509
@@ -73,7 +74,7 @@ class PlainLayer(unittest.TestCase):
             signed(time_stamper=object())
 
 
-class StampedLayer(unittest.TestCase):
+class StampService:
     def setUp(self):
         self.server, self.url = running_service()
         self.addCleanup(self.server.server_close)
@@ -82,6 +83,8 @@ class StampedLayer(unittest.TestCase):
     def stamped(self):
         return signed(xades=True, time_stamper=time_stamps.ServiceTimeStamper(self.url))
 
+
+class StampedLayer(StampService, unittest.TestCase):
     def test_stamp_covers_the_signature_value(self):
         [stamp] = xades_verify.verify(self.stamped(), lambda uri: None)["stamps"]
         self.assertEqual((stamp["intact"], stamp["at"], stamp["issuer"]), (True, STAMPED_AT.isoformat(), "Blanketa TEST TSA"))
@@ -97,6 +100,68 @@ class StampedLayer(unittest.TestCase):
         self.server.answer = lambda _body: (503, b"")
         with self.assertRaises(time_stamps.TimeStampUnavailable):
             self.stamped()
+
+
+def judged(layer):
+    return app.zfo_signatures(etree.tostring(layer))
+
+
+def outer(signatures, count=1):
+    return signatures[:count]
+
+
+class XadesVerification(unittest.TestCase):
+    def test_own_xades_signature_is_intact(self):
+        user, *inner = judged(signed(xades=True))
+        self.assertEqual((user["intact"], user.get("format")), (True, "XAdES"))
+        self.assertTrue(all(signature["intact"] and "format" not in signature for signature in inner))
+
+    def test_altered_signing_time_breaks_the_signature(self):
+        layer = signed(xades=True)
+        layer.find(f".//{{{XADES}}}SigningTime").text = "2020-01-01T00:00:00Z"
+        [user] = outer(judged(layer))
+        self.assertFalse(user["intact"])
+
+    def test_foreign_properties_object_does_not_make_a_plain_layer_xades(self):
+        layer = signed()
+        stray = signed(xades=True).xpath("dsig:Object[xades:QualifyingProperties]", namespaces=NAMESPACES)[0]
+        layer.append(stray)
+        [user] = outer(judged(layer))
+        self.assertNotIn("format", user)
+        self.assertTrue(user["intact"])
+
+    def test_xades_one_one_one_is_shown_as_broken(self):
+        with mock.patch.object(zfo_sign, "XADES", "http://uri.etsi.org/01903/v1.1.1#"):
+            layer = signed(xades=True)
+        [user] = outer(judged(layer))
+        self.assertFalse(user["intact"])
+        self.assertTrue(user["broken_reason"])
+
+    def test_signing_a_xades_form_again_keeps_both_layers_intact(self):
+        twice = signed(zfo_sign.sign_form(FORM, KEY, CERT, xades=True), xades=True)
+        users = outer(judged(twice), 2)
+        self.assertEqual([(user["intact"], user.get("format")) for user in users], [(True, "XAdES"), (True, "XAdES")])
+
+    def test_every_sample_is_judged_as_before(self):
+        for path in sorted((ROOT / "samples").glob("*/*.zfo")):
+            with self.subTest(path.parent.name + "/" + path.name):
+                fo = zfo_verify.read_form_fo(path)
+                try:
+                    before = zfo_verify.describe_signature_layers(app.parse_fo(fo))
+                except ValueError:
+                    self.assertRaises(ValueError, app.zfo_signatures, fo)
+                    continue
+                after = app.zfo_signatures(fo)
+                self.assertEqual([signature["intact"] for signature in after], [layer["intact"] for layer in before])
+                self.assertFalse(any("format" in signature for signature in after))
+
+
+class StampedVerification(StampService, unittest.TestCase):
+    def test_stamped_signature_reports_the_stamp(self):
+        [user] = outer(judged(self.stamped()))
+        self.assertTrue(user["intact"])
+        self.assertIsNone(user["proof"])
+        self.assertTrue(user["stamp_problem"])
 
 
 if __name__ == "__main__":

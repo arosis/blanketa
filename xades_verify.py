@@ -491,3 +491,10 @@ def unverified_result(broken_reason):
 
 def verify(signature, resolve, *, allow_empty_uri=False, standalone=False):
     return _Verification(signature, resolve, allow_empty_uri, standalone).run()
+
+
+def zfo_layer(signature):
+    if not signature.xpath("dsig:SignedInfo/dsig:Reference[@Type=$type]", namespaces={"dsig": DS}, type=SIGNED_PROPERTIES_TYPE):
+        return None
+    verified = verify(signature, lambda uri: None)
+    return {"format": "XAdES", **{name: verified[name] for name in ("intact", "broken_reason", "signed_at", "stamps")}}

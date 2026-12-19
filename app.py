@@ -37,6 +37,7 @@ import support_reminder
 import time_stamps
 import update_check
 import update_install
+import xades_verify
 import zfo_sign
 import zfo_verify
 from zfoengine import api as engine
@@ -440,7 +441,11 @@ def page_geometry(doc):
 
 
 def zfo_signatures(fo):
-    return add_trust_verdicts(zfo_verify.describe_signature_layers(parse_fo(fo)))
+    root = parse_fo(fo)
+    layers = zfo_verify.describe_signature_layers(root)
+    for layer, element in zip(layers, zfo_verify.signature_layers(root), strict=True):
+        layer.update(xades_verify.zfo_layer(element) or {})
+    return add_trust_verdicts(layers)
 
 
 def binds_with_unsupported_scripts(doc):
