@@ -1,13 +1,20 @@
 import base64
 import hashlib
+import http.client
+import json
+import shutil
+import tempfile
+import threading
 import unittest
+from http.server import ThreadingHTTPServer
+from pathlib import Path
 from unittest import mock
 
 from asn1crypto import tsp
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 from lxml import etree
-from support import ROOT
+from support import ROOT, page_data
 from time_stamp_service import STAMPED_AT, running_service
 
 import app
@@ -162,6 +169,65 @@ class StampedVerification(StampService, unittest.TestCase):
         self.assertTrue(user["intact"])
         self.assertIsNone(user["proof"])
         self.assertTrue(user["stamp_problem"])
+
+
+class SavingOnTheServer(StampService, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.source = Path(home.name) / "zadost.zfo"
+        shutil.copy(ROOT / "samples/cssz-onz/form.zfo", self.source)
+        for patcher in (mock.patch.dict(app.FORMS, {"zadost": self.source}), mock.patch.object(app, "SINGLE_FILE", True),
+                        mock.patch.object(app.certstore, "load_identity", return_value=(KEY, CERT))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        time_stamps.store_service(time_stamps.OWN_SERVICE, self.url, "")
+        self.page = page_data(app.render_zfo_page("zadost"))
+        server = ThreadingHTTPServer(("127.0.0.1", 0), app.Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.port = server.server_address[1]
+
+    def save(self, **request):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        connection.request("POST", f"/save?s={self.page['session']}&cert=test", body=json.dumps(request),
+                           headers={"Host": f"127.0.0.1:{self.port}"})
+        response = connection.getresponse()
+        return response.status, response.read()
+
+    def signed_file(self):
+        return self.source.with_name("zadost-podepsany.zfo")
+
+    def test_xades_saved_file_verifies_as_xades(self):
+        status, body = self.save(xades=True, time_stamp={"password": None})
+        self.assertEqual(status, 200)
+        user = json.loads(body)["signatures"][0]
+        self.assertEqual((user["intact"], user["format"]), (True, "XAdES"))
+        self.assertTrue(user["stamp_problem"])
+        self.assertTrue(self.signed_file().exists())
+
+    def test_unavailable_service_writes_nothing(self):
+        self.server.answer = lambda _body: (503, b"")
+        status, body = self.save(xades=True, time_stamp={"password": None})
+        self.assertEqual(status, app.TIME_STAMP_UNAVAILABLE)
+        self.assertIn("503", body.decode())
+        self.assertFalse(self.signed_file().exists())
+
+    def test_stamp_without_xades_is_refused(self):
+        status, body = self.save(time_stamp={"password": None})
+        self.assertEqual(status, 400)
+        self.assertIn("XAdES", body.decode())
+        self.assertFalse(self.signed_file().exists())
+
+    def test_plain_signature_stays_the_default(self):
+        status, body = self.save()
+        self.assertEqual(status, 200)
+        self.assertNotIn("format", json.loads(body)["signatures"][0])
+
+    def test_shell_page_knows_the_time_stamp_setting(self):
+        self.assertEqual(self.page["time_stamp"]["service"], time_stamps.OWN_SERVICE)
 
 
 if __name__ == "__main__":
