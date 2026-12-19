@@ -994,10 +994,10 @@
     folderOfThePreparedSubmission = null;
     setStatus(reason ? `PDF se nepodařilo uložit: ${reason}` : 'PDF se nepodařilo uložit.');
   };
-  const submissionDialogText = (info, {pdfFromForm = false, problems = 0, signedChanged = false} = {}) => ({
+  const submissionDialogText = (info, {pdfFromForm = false, problems = 0, signedChanged = false, signedUnchanged = false} = {}) => ({
     files: [
-      {name: info.zfo, note: 'vyplněný formulář', checked: true, fixed: true},
-      {name: info.pdf, note: pdfFromForm ? 'formulář ho k\u00a0podání přikládá' : 'PDF formuláře', checked: pdfFromForm, fixed: false},
+      {name: signedUnchanged ? info.signedZfo : info.zfo, note: 'vyplněný formulář', checked: true, fixed: true},
+      {name: signedUnchanged ? info.signedPdf : info.pdf, note: pdfFromForm ? 'formulář ho k\u00a0podání přikládá' : 'PDF formuláře', checked: pdfFromForm, fixed: false},
     ],
     recipient: [
       ...(info.databox ? [{label: 'Datová schránka úřadu', value: info.databox}] : []),
@@ -1008,7 +1008,7 @@
       : 'Pošlete podání úřadu, kterému je formulář určen: datovou schránkou z\u00a0Datovky nebo z\u00a0webu datové schránky, nebo ho nahrajte na portál úřadu.',
     warnings: [
       ...(problems ? ['Formulář má nevyplněná povinná pole nebo chyby, jsou vyznačené ve formuláři. Uložit ho můžete i\u00a0tak.'] : []),
-      ...(signedChanged ? ['Formulář jste po podpisu změnili. Podepište ho znovu tlačítkem „Podepsat a\u00a0uložit“, jinak se uloží bez podpisu.'] : []),
+      ...(signedChanged ? [`Formulář jste po podpisu změnili. Podepište ho znovu tlačítkem „Podepsat a\u00a0uložit“, jinak se uloží bez podpisu. Podepsaný formulář dostane jméno „${info.signAgainZfo}“.`] : []),
     ],
     signAgain: signedChanged,
     save: native ? 'Vybrat složku a uložit' : 'Uložit formulář',
@@ -1056,7 +1056,7 @@
     const problems = await runCheck();
     const signedByTheUser = signatures.some(signature => !signature.publisher);
     submission = {signedUnchanged: signedByTheUser && !changed, signedChanged: signedByTheUser && changed};
-    renderSubmissionDialog(submissionDialogText(info, {pdfFromForm: pdf, problems, signedChanged: submission.signedChanged}));
+    renderSubmissionDialog(submissionDialogText(info, {pdfFromForm: pdf, problems, signedChanged: submission.signedChanged, signedUnchanged: submission.signedUnchanged}));
     submissionDialog.returnValue = '';
     submissionDialog.showModal();
   };

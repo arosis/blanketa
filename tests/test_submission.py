@@ -176,7 +176,8 @@ class PreparingOnTheServer(unittest.TestCase):
 
     def test_info_names_the_files_and_the_recipient(self):
         self.assertEqual(app.submission_info(self.session),
-                         {"zfo": "zadost.zfo", "pdf": "zadost.pdf", "databox": "5ffu6xk",
+                         {"zfo": "zadost.zfo", "pdf": "zadost.pdf", "signedZfo": "zadost.zfo", "signedPdf": "zadost.pdf",
+                          "signAgainZfo": "zadost-podepsany.zfo", "databox": "5ffu6xk",
                           "subject": "Oznámení o nástupu do zaměstnání"})
 
     def test_the_form_is_saved_into_the_folder_and_becomes_the_open_form(self):
@@ -229,6 +230,12 @@ class PreparingOnTheServer(unittest.TestCase):
                 .not_valid_after(datetime(2040, 1, 1)).sign(key, hashes.SHA256()))
         with mock.patch.object(app.certstore, "load_identity", return_value=(key, cert)):
             return Path(app.save_zfo(self.session, "test")["saved"])
+
+    def test_info_names_the_signed_form_it_would_keep(self):
+        signed = self.sign()
+        info = app.submission_info(self.session)
+        self.assertEqual((info["signedZfo"], info["signedPdf"]), (signed.name, f"{signed.stem}.pdf"))
+        self.assertEqual(info["zfo"], "zadost.zfo")
 
     def test_preparing_right_after_signing_saves_the_signed_form(self):
         signed = self.sign()

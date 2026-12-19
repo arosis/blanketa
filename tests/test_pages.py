@@ -932,7 +932,8 @@ class PreparingASubmission(unittest.TestCase):
     %s
     console.log(JSON.stringify(submissionDialogText(...JSON.parse(process.argv[2]))));
     """
-    INFO = {"zfo": "zadost.zfo", "pdf": "zadost.pdf", "databox": None, "subject": None}
+    INFO = {"zfo": "zadost.zfo", "pdf": "zadost.pdf", "signedZfo": "zadost-podepsany.zfo", "signedPdf": "zadost-podepsany.pdf",
+            "signAgainZfo": "zadost-podepsany-2.zfo", "databox": None, "subject": None}
 
     def text(self, info, options=None, host="host"):
         function = re.search(r"const submissionDialogText = .*?\n  \}\);", ui_source("shell.js"), re.S).group(0)
@@ -961,9 +962,19 @@ class PreparingASubmission(unittest.TestCase):
         text = self.text(self.INFO, {"problems": 2, "signedChanged": True})
         self.assertEqual(text["warnings"], [
             "Formulář má nevyplněná povinná pole nebo chyby, jsou vyznačené ve formuláři. Uložit ho můžete i\u00a0tak.",
-            "Formulář jste po podpisu změnili. Podepište ho znovu tlačítkem „Podepsat a\u00a0uložit“, jinak se uloží bez podpisu."])
+            "Formulář jste po podpisu změnili. Podepište ho znovu tlačítkem „Podepsat a\u00a0uložit“, jinak se uloží bez podpisu. "
+            "Podepsaný formulář dostane jméno „zadost-podepsany-2.zfo“."])
         self.assertTrue(text["signAgain"])
         self.assertEqual(self.text(self.INFO)["warnings"], [])
+
+    def test_a_form_signed_since_its_last_change_shows_the_signed_names(self):
+        files = self.text(self.INFO, {"signedUnchanged": True})["files"]
+        self.assertEqual([file["name"] for file in files], ["zadost-podepsany.zfo", "zadost-podepsany.pdf"])
+        self.assertEqual([file["name"] for file in self.text(self.INFO)["files"]], ["zadost.zfo", "zadost.pdf"])
+
+    def test_the_dialog_is_told_whether_the_form_is_signed_since_its_last_change(self):
+        self.assertIn("submissionDialogText(info, {pdfFromForm: pdf, problems, signedChanged: submission.signedChanged, "
+                      "signedUnchanged: submission.signedUnchanged})", ui_source("shell.js"))
 
     def test_without_a_host_the_form_is_saved_where_it_is(self):
         self.assertEqual(self.text(self.INFO)["save"], "Vybrat složku a uložit")

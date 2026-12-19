@@ -524,7 +524,10 @@ def write_zfo(name, fo, target):
 
 def submission_info(session):
     source = form_path(session["name"])
-    return {"zfo": source.name, "pdf": f"{source.stem}.pdf", **submission.recipient(engine.data_element(session["doc"]))}
+    signed = session.get("signed_file") or source
+    return {"zfo": source.name, "pdf": f"{source.stem}.pdf", "signedZfo": signed.name, "signedPdf": f"{signed.stem}.pdf",
+            "signAgainZfo": output_path(session["name"]).name,
+            **submission.recipient(engine.data_element(session["doc"]))}
 
 
 def signed_by_the_user(path):
