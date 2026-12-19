@@ -646,3 +646,43 @@ window.zfoRevocation = (() => {
     },
   };
 })();
+
+window.zfoStampLine = (() => {
+  const formatDateTime = iso => new Date(iso).toLocaleString('cs-CZ', {dateStyle: 'medium', timeStyle: 'short'});
+  const escapeHtml = text => String(text).replace(/[&<>"]/g, character => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[character]));
+  return signature => signature.proof
+    ? `<div class="meta">Čas potvrzuje ${signature.proof.kind === 'signature' ? 'kvalifikované časové razítko' : 'kvalifikované časové razítko dokumentu'}: ${formatDateTime(signature.proof.at)}, vydal ${escapeHtml(signature.proof.issuer)}.</div>`
+    : signature.stamp_problem ? `<div class="meta">Časové razítko čas nepotvrzuje. ${escapeHtml(signature.stamp_problem)}</div>` : '';
+})();
+
+window.zfoTimeStamp = (box, initial, session) => {
+  const enabled = box.querySelector('[data-time-stamp-enabled]');
+  const serviceLine = box.querySelector('[data-time-stamp-service]');
+  const unusable = box.querySelector('[data-time-stamp-unusable]');
+  const passwordRow = box.querySelector('[data-time-stamp-password]');
+  let state = {};
+  const show = () => {
+    box.querySelector('[data-time-stamp-details]').hidden = !enabled.checked;
+    passwordRow.hidden = !(state.service === 'own' && state.user);
+  };
+  const apply = answer => {
+    state = answer;
+    enabled.disabled = !answer.usable;
+    enabled.checked = answer.usable && answer.enabled;
+    unusable.hidden = answer.usable;
+    serviceLine.textContent = 'Služba: ' + (answer.service === 'own' ? answer.url : 'Sectigo');
+    show();
+  };
+  apply(initial);
+  enabled.addEventListener('change', show);
+  const post = async body => {
+    const response = await fetch('/time-stamp-settings?s=' + session, {method: 'POST', body: JSON.stringify(body)});
+    if (!response.ok) throw new Error(await response.text());
+    return response.json();
+  };
+  return {
+    refresh: async () => { try { apply(await post({})); } catch {} },
+    store: async () => { if (!enabled.disabled) await post({enabled: enabled.checked}); },
+    wanted: () => (enabled.checked ? {password: passwordRow.hidden ? null : passwordRow.querySelector('input').value} : undefined),
+  };
+};

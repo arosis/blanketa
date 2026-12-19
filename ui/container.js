@@ -30,9 +30,6 @@ const icons = {
   bad: '<svg viewBox="0 0 24 24" fill="none" stroke="#c5221f" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/></svg>',
 };
 const formatDateTime = iso => iso ? new Date(iso).toLocaleString('cs-CZ', {dateStyle: 'medium', timeStyle: 'short'}) : '–';
-const stampLine = signature => signature.proof
-  ? `<div class="meta">Čas potvrzuje ${signature.proof.kind === 'signature' ? 'kvalifikované časové razítko' : 'kvalifikované časové razítko dokumentu'}: ${formatDateTime(signature.proof.at)}, vydal ${escapeHtml(signature.proof.issuer)}.</div>`
-  : signature.stamp_problem ? `<div class="meta">Časové razítko čas nepotvrzuje. ${escapeHtml(signature.stamp_problem)}</div>` : '';
 const signedFilesLine = signature => {
   const names = signature.files.length ? signature.files.join(', ')
     : signature.covers_document ? 'celý dokument' : CONTAINER.kind === 'xades' ? '' : 'žádný soubor v\u00a0kontejneru';
@@ -66,7 +63,7 @@ const signatureCard = original => {
     ${signature.trust_source === 'eu' ? '<div class="meta">Vydavatel je v\u00a0důvěryhodném seznamu EU.</div>' : ''}
     ${signature.unverifiable ? `<div class="meta">${escapeHtml(signature.reason)}</div>` : ''}
     ${revocation.line(signature)}
-    ${stampLine(signature)}
+    ${window.zfoStampLine(signature)}
     ${!signature.intact && original.proof ? '<div class="meta">Podpis obsahuje časové razítko, u\u00a0neplatného podpisu ale nic nepotvrzuje.</div>' : ''}
     <div class="meta">Podepsáno: ${formatDateTime(signature.signed_at)}${signature.proof ? ' (uvádí podepisující)' : ''}${signature.issuer ? `<br>Vystavil: ${escapeHtml(signature.issuer)}` : ''}
       ${signature.not_after ? `<br>${new Date(signature.not_after) < new Date() ? 'Platnost certifikátu skončila' : 'Certifikát platí do'} ${new Date(signature.not_after).toLocaleDateString('cs-CZ')}` : ''}</div>

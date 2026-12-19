@@ -394,11 +394,12 @@ class OptionsLiveOnlyInSettings(unittest.TestCase):
             self.assertIn(text, html)
 
     def test_sign_dialog_stores_only_the_switch_and_rereads_when_opened(self):
-        source = ui_source("pdf.mjs")
-        self.assertIn("post({enabled: enabled.checked})", source)
-        self.assertIn("post({})", source)
-        self.assertIn("await timeStamp.refresh();", source)
-        self.assertIn("'Služba: ' + (answer.service === 'own' ? answer.url : 'Sectigo')", source)
+        shared = ui_source("bridge.js")
+        self.assertIn("post({enabled: enabled.checked})", shared)
+        self.assertIn("post({})", shared)
+        self.assertIn("'Služba: ' + (answer.service === 'own' ? answer.url : 'Sectigo')", shared)
+        self.assertIn("await timeStamp.refresh();", ui_source("pdf.mjs"))
+        self.assertIn("timeStamp.refresh();", ui_source("shell.js"))
 
 
     @needs_node

@@ -1065,3 +1065,86 @@ class AFailedCheck(unittest.TestCase):
     def test_the_waiting_ends_without_problems_and_the_error_stays_shown(self):
         loop = re.search(r"  window\.send = message => \{.*?\n  \};", ui_source("shell.js"), re.S).group(0)
         self.assertEqual(json.loads(run_in_node(self.SCRIPT % loop)), [None, "check_form: chyba"])
+
+
+@needs_node
+class XadesSigning(unittest.TestCase):
+    """The ZFO sign dialog's XAdES choice and the time-stamp helpers shared by the pages through ui/bridge.js."""
+    BRIDGE = """
+    const element = () => ({hidden: false, checked: false, disabled: false, textContent: '', value: '', listeners: {},
+                            addEventListener(type, listener) { (this.listeners[type] ||= []).push(listener); }});
+    const parts = {'[data-time-stamp-enabled]': element(), '[data-time-stamp-service]': element(),
+                   '[data-time-stamp-unusable]': element(), '[data-time-stamp-password]': element(),
+                   '[data-time-stamp-details]': element(), input: element()};
+    parts['[data-time-stamp-password]'].querySelector = selector => parts[selector];
+    const box = {querySelector: selector => parts[selector]};
+    %s
+    """
+
+    def bridge(self, body):
+        return json.loads(run_ui_scripts(["bridge.js"], self.BRIDGE % body))
+
+    def test_a_stamp_proving_the_time_is_named_with_its_issuer(self):
+        line = self.bridge("""console.log(JSON.stringify(window.zfoStampLine(
+            {proof: {kind: 'signature', at: '2026-03-02T09:30:00+00:00', issuer: 'Sectigo <TSA>'}})));""")
+        self.assertIn("kvalifikované časové razítko", line)
+        self.assertIn("Sectigo &lt;TSA&gt;", line)
+
+    def test_a_stamp_that_proves_nothing_says_why(self):
+        line = self.bridge("console.log(JSON.stringify(window.zfoStampLine({proof: null, stamp_problem: 'Nekvalifikované.'})));")
+        self.assertIn("Časové razítko čas nepotvrzuje. Nekvalifikované.", line)
+        self.assertEqual(self.bridge("console.log(JSON.stringify(window.zfoStampLine({proof: null, stamp_problem: ''})));"), "")
+
+    def test_the_stamp_is_wanted_only_while_ticked(self):
+        wanted = self.bridge("""
+            const stamp = window.zfoTimeStamp(box, {service: 'public', usable: true, enabled: true}, 'session');
+            const ticked = stamp.wanted();
+            parts['[data-time-stamp-enabled]'].checked = false;
+            console.log(JSON.stringify([ticked, stamp.wanted() ?? 'none']));""")
+        self.assertEqual(wanted, [{"password": None}, "none"])
+
+    def test_an_unusable_service_cannot_be_ticked(self):
+        state = self.bridge("""
+            window.zfoTimeStamp(box, {service: 'own', url: '', user: '', usable: false, enabled: true}, 'session');
+            console.log(JSON.stringify([parts['[data-time-stamp-enabled]'].disabled, parts['[data-time-stamp-enabled]'].checked,
+                                        parts['[data-time-stamp-unusable]'].hidden]));""")
+        self.assertEqual(state, [True, False, False])
+
+    def request(self, xades, stamp):
+        line = re.search(r"  const signatureRequest = .*?;\n", ui_source("shell.js")).group(0)
+        return json.loads(run_in_node(line + f"console.log(JSON.stringify(signatureRequest('heslo', {json.dumps(xades)}, {stamp})));"))
+
+    def test_xades_with_a_stamp_asks_the_server_for_both(self):
+        self.assertEqual(self.request(True, "{password: null}"), {"password": "heslo", "xades": True, "time_stamp": {"password": None}})
+
+    def test_without_xades_no_stamp_is_asked_for(self):
+        self.assertEqual(self.request(False, "{password: null}"), {"password": "heslo", "xades": False, "time_stamp": None})
+        self.assertEqual(self.request(True, "undefined"), {"password": "heslo", "xades": True, "time_stamp": None})
+
+    def test_the_dialog_offers_xades_and_the_stamp_below_it(self):
+        page = ui_source("shell.html")
+        dialog = re.search(r"<dialog class=\"zfo-dialog\" data-sign-dialog>.*?</dialog>", page, re.S).group(0)
+        self.assertIn("Podepsat ve formátu XAdES (evropský standard)", dialog)
+        self.assertLess(dialog.index("data-xades"), dialog.index("data-time-stamp"))
+        self.assertIn("data-stamp-failed", page)
+
+    def test_an_unavailable_service_asks_before_signing_without_a_stamp(self):
+        sign = re.search(r"    sign: async .*?\n    \},\n", ui_source("shell.js"), re.S).group(0)
+        self.assertIn("TIME_STAMP_UNAVAILABLE", sign)
+        self.assertIn("askToSignWithoutStamp", sign)
+        self.assertIn("submissionSigned();", sign)
+        self.assertIn("localStorage.setItem('zfo-xades'", ui_source("shell.js"))
+        self.assertIn("const showTimeStampChoice = () => { timeStampBox.hidden = !xadesChoice.checked; };", ui_source("shell.js"))
+        self.assertIn("if (stampFailedDialog.returnValue === 'sign') { actions.sign(null); return; }", ui_source("shell.js"))
+
+    def test_the_card_names_xades_and_the_stamp(self):
+        card = re.search(r"  function signatureCard\(signature\) \{.*?\n  \}\n", ui_source("shell.js"), re.S).group(0)
+        self.assertIn("Podpis ve formátu XAdES.", card)
+        self.assertIn("window.zfoStampLine(signature)", card)
+
+    def test_the_pages_share_one_stamp_line(self):
+        for name in ("pdf.mjs", "container.js"):
+            with self.subTest(name):
+                self.assertNotIn("const stampLine", ui_source(name))
+                self.assertIn("window.zfoStampLine", ui_source(name))
+        self.assertNotIn("const timeStamp = (() =>", ui_source("pdf.mjs"))

@@ -100,9 +100,6 @@ const icons = {
   bad: '<svg viewBox="0 0 24 24" fill="none" stroke="#c5221f" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/></svg>',
 };
 const formatDateTime = iso => iso ? new Date(iso).toLocaleString('cs-CZ', {dateStyle: 'medium', timeStyle: 'short'}) : '–';
-const stampLine = signature => signature.proof
-  ? `<div class="meta">Čas potvrzuje ${signature.proof.kind === 'signature' ? 'kvalifikované časové razítko' : 'kvalifikované časové razítko dokumentu'}: ${formatDateTime(signature.proof.at)}, vydal ${escapeHtml(signature.proof.issuer)}.</div>`
-  : signature.stamp_problem ? `<div class="meta">Časové razítko čas nepotvrzuje. ${escapeHtml(signature.stamp_problem)}</div>` : '';
 const stampCard = signature => {
   const level = !signature.intact ? 'bad' : signature.proof ? 'ok' : 'warn';
   const state = !signature.intact ? 'Časové razítko dokumentu je poškozené'
@@ -112,7 +109,7 @@ const stampCard = signature => {
   return `<div class="zfo-card ${level}">
     <div class="who">${icons[level]}${escapeHtml(signature.subject)}</div>
     <div class="state">${state}</div>
-    ${stampLine(signature)}
+    ${window.zfoStampLine(signature)}
     ${signature.intact && !signature.covers_whole ? '<div class="meta">Po razítku byl dokument doplněn nebo změněn, razítko se vztahuje jen k dřívější verzi.</div>' : ''}
     <div class="meta">Vystavil: ${escapeHtml(signature.issuer)}</div>
   </div>`;
@@ -136,7 +133,7 @@ const signatureCard = signature => {
     ${signature.trust_source === 'eu' ? '<div class="meta">Vydavatel je v důvěryhodném seznamu EU.</div>' : ''}
     ${signature.unverifiable ? `<div class="meta">${escapeHtml(signature.reason)}</div>` : ''}
     ${revocation.line(signature)}
-    ${stampLine(signature)}
+    ${window.zfoStampLine(signature)}
     <div class="meta">Podepsáno: ${formatDateTime(signature.signed_at)}${signature.proof ? ' (uvádí podepisující)' : ''}<br>Vystavil: ${escapeHtml(signature.issuer)}<br>
       ${new Date(signature.not_after) < new Date() ? 'Platnost certifikátu skončila' : 'Certifikát platí do'} ${new Date(signature.not_after).toLocaleDateString('cs-CZ')}
       ${signature.intact && !signature.covers_whole && !signature.changes_unchecked ? '<br>Po podpisu byla doplněna pole nebo další podpisy.' : ''}</div>
@@ -248,38 +245,7 @@ let signatureField = info.signature_field;
 const signMode = () => queryOne('[data-sign-mode] input:checked').value;
 try { const mode = localStorage.getItem('zfo-sign-mode'); if (mode) queryOne(`[data-sign-mode] input[value="${mode}"]`).checked = true; } catch {}
 const TIME_STAMP_UNAVAILABLE = 424;
-const timeStamp = (() => {
-  const box = queryOne('[data-time-stamp]');
-  const enabled = box.querySelector('[data-time-stamp-enabled]');
-  const serviceLine = box.querySelector('[data-time-stamp-service]');
-  const unusable = box.querySelector('[data-time-stamp-unusable]');
-  const passwordRow = box.querySelector('[data-time-stamp-password]');
-  let state = {};
-  const show = () => {
-    box.querySelector('[data-time-stamp-details]').hidden = !enabled.checked;
-    passwordRow.hidden = !(state.service === 'own' && state.user);
-  };
-  const apply = answer => {
-    state = answer;
-    enabled.disabled = !answer.usable;
-    enabled.checked = answer.usable && answer.enabled;
-    unusable.hidden = answer.usable;
-    serviceLine.textContent = 'Služba: ' + (answer.service === 'own' ? answer.url : 'Sectigo');
-    show();
-  };
-  apply(pageData.time_stamp);
-  enabled.addEventListener('change', show);
-  const post = async body => {
-    const response = await fetch('/time-stamp-settings?s=' + SESSION, {method: 'POST', body: JSON.stringify(body)});
-    if (!response.ok) throw new Error(await response.text());
-    return response.json();
-  };
-  return {
-    refresh: async () => { try { apply(await post({})); } catch {} },
-    store: async () => { if (!enabled.disabled) await post({enabled: enabled.checked}); },
-    wanted: () => (enabled.checked ? {password: passwordRow.hidden ? null : passwordRow.querySelector('input').value} : undefined),
-  };
-})();
+const timeStamp = window.zfoTimeStamp(queryOne('[data-time-stamp]'), pageData.time_stamp, SESSION);
 const stampFailedDialog = queryOne('[data-stamp-failed]');
 const signWithoutStampIfWanted = (reason, placement) => {
   queryOne('[data-stamp-failed-reason]').textContent = reason;
