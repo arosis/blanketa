@@ -477,7 +477,7 @@ class TheDesktopHost(unittest.TestCase):
         fake_webview = mock.Mock(create_window=mock.Mock(side_effect=FakeWindow), active_window=lambda: self.active)
         for target, name, value in ((desktop.FormWindow, "_start_server", lambda form, port: mock.Mock()),
                                     (desktop.FormWindow, "_record_unexpected_server_exit", lambda form: None),
-                                    (desktop.DesktopApp, "_remember_recent_file", lambda app, path: None)):
+                                    (desktop.DesktopApp, "remember_recent_file", lambda app, path: None)):
             patcher = mock.patch.object(target, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)

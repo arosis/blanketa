@@ -984,6 +984,41 @@ class PreparingASubmission(unittest.TestCase):
                   "console.log(JSON.stringify(status));")
         self.assertEqual(json.loads(run_in_node(script % handlers)), "PDF uloženo do /jinde/x.pdf")
 
+    SIGNING = """
+    const posted = [], calls = [];
+    const native = {postMessage: message => posted.push(message)}, pageData = {folder: '/formulare'};
+    const queryOne = () => ({checked: true});
+    let handler;
+    const submissionDialog = {returnValue: 'sign', addEventListener: (event, listener) => { handler = listener; }};
+    const actions = {save: () => calls.push('save')};
+    let submission = {signedUnchanged: false, signedChanged: true};
+    %s
+    %s
+    handler().then(() => {
+      const waiting = signingForSubmission;
+      submissionSigned();
+      submissionSigned();
+      console.log(JSON.stringify({calls, waiting, posted, submission}));
+    });
+    """
+
+    def test_signing_from_the_dialog_goes_on_to_the_folder(self):
+        page = ui_source("shell.js")
+        helpers = re.search(r"let signingForSubmission = false;.*?\n  const submissionSigned = .*?\n  \};\n", page, re.S).group(0)
+        listener = re.search(r"submissionDialog\.addEventListener\('close', .*?\n  \}\);\n", page, re.S).group(0)
+        result = json.loads(run_in_node(self.SIGNING % (helpers, listener)))
+        self.assertEqual(result["calls"], ["save"])
+        self.assertTrue(result["waiting"])
+        self.assertEqual(result["posted"], [{"action": "chooseSubmissionFolder", "folder": "/formulare"}])
+        self.assertEqual(result["submission"], {"signedUnchanged": True, "signedChanged": False, "withPdf": True})
+
+    def test_signing_ends_the_waiting_submission_whatever_happens(self):
+        page = ui_source("shell.js")
+        self.assertIn("signDialog.addEventListener('close', () => {\n    if (signDialog.returnValue === 'sign') actions.sign();\n"
+                      "    else signingForSubmission = false;\n  });", page)
+        self.assertIn("savedStatus('Podepsáno a uloženo jako', result.saved);\n      submissionSigned();", page)
+        self.assertIn("if (!response.ok) { signingForSubmission = false; setStatus('Chyba: ' + await response.text()); return; }", page)
+
     def test_the_menu_the_send_buttons_and_the_stopped_scripts_open_it(self):
         page = ui_source("shell.js")
         self.assertIn("'prepare-submission': () => prepareSubmission(),", page)

@@ -201,6 +201,21 @@ class PreparingOnTheServer(unittest.TestCase):
         result = self.prepare()
         self.assertEqual((Path(result["saved"]).name, Path(result["pdf"]).name), ("zadost (2).zfo", "zadost (2).pdf"))
 
+    def test_a_pdf_alone_in_the_folder_moves_the_form_to_a_name_free_for_both(self):
+        (self.folder / "zadost.pdf").write_bytes(b"y")
+        result = self.prepare()
+        self.assertEqual((Path(result["saved"]).name, Path(result["pdf"]).name), ("zadost (2).zfo", "zadost (2).pdf"))
+        self.assertEqual((self.folder / "zadost.pdf").read_bytes(), b"y")
+
+    def test_without_its_pdf_the_form_keeps_its_name_next_to_another_pdf(self):
+        (self.folder / "zadost.pdf").write_bytes(b"y")
+        self.assertEqual(Path(self.prepare(with_pdf=False)["saved"]).name, "zadost.zfo")
+
+    def test_a_copied_signed_form_and_its_pdf_share_the_name(self):
+        (self.folder / "zadost.pdf").write_bytes(b"y")
+        result = self.prepare(keep_signed=True)
+        self.assertEqual((Path(result["saved"]).name, Path(result["pdf"]).name), ("zadost (2).zfo", "zadost (2).pdf"))
+
     def test_a_form_signed_since_its_last_change_is_copied_byte_for_byte(self):
         result = self.prepare(keep_signed=True, with_pdf=False)
         self.assertEqual(Path(result["saved"]).read_bytes(), self.source.read_bytes())

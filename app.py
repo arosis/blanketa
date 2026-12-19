@@ -552,21 +552,16 @@ def prepare_submission(session, folder, keep_signed, with_pdf):
     if not folder.is_absolute() or not folder.is_dir():
         raise ValueError("Složka pro podání neexistuje.")
     with LOCK:
-        target, saved_in_place = save_submission_form(session, folder, keep_signed)
+        target, saved_in_place = save_submission_form(session, folder, keep_signed, (".pdf",) if with_pdf else ())
         FORMS[session["name"]] = target
         session.pop("signed_file", None)
         signatures = zfo_signatures(zfo_verify.read_form_fo(target))
     saved = folder / target.name if saved_in_place else target
-    if not with_pdf:
-        pdf = None
-    elif saved_in_place:
-        pdf = saved.with_suffix(".pdf")
-    else:
-        pdf = file_names.free_target(folder, f"{target.stem}.pdf")
+    pdf = saved.with_suffix(".pdf") if with_pdf else None
     return {"saved": str(saved), "pdf": str(pdf) if pdf else None, "signatures": signatures}
 
 
-def save_submission_form(session, folder, keep_signed):
+def save_submission_form(session, folder, keep_signed, companion_suffixes):
     name = session["name"]
     signed = session.get("signed_file") or form_path(name)
     keeps_signed_file = keep_signed and signed.is_file() and signed_by_the_user(signed)
@@ -574,13 +569,13 @@ def save_submission_form(session, folder, keep_signed):
     if keeps_signed_file and is_folder_of_the_form and signed.parent.resolve() == folder.resolve():
         return signed, True
     if keeps_signed_file:
-        target = file_names.free_target(folder, signed.name)
+        target = file_names.free_target(folder, signed.name, companion_suffixes)
         target.write_bytes(signed.read_bytes())
         return target, False
     if is_folder_of_the_form:
         write_form(name, filled_form(session), form_path(name))
         return form_path(name), True
-    target = file_names.free_target(folder, submission_info(session)["zfo"])
+    target = file_names.free_target(folder, submission_info(session)["zfo"], companion_suffixes)
     write_form(name, filled_form(session), target)
     return target, False
 

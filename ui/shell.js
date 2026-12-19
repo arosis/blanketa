@@ -1060,10 +1060,17 @@
     submissionDialog.returnValue = '';
     submissionDialog.showModal();
   };
+  let signingForSubmission = false;
+  const submissionSigned = () => {
+    if (!signingForSubmission) return;
+    signingForSubmission = false;
+    Object.assign(submission, {signedUnchanged: true, signedChanged: false});
+    native?.postMessage({action: 'chooseSubmissionFolder', folder: pageData.folder});
+  };
   submissionDialog.addEventListener('close', async () => {
-    if (submissionDialog.returnValue === 'sign') { actions.save(); return; }
-    if (submissionDialog.returnValue !== 'save') return;
+    if (!['sign', 'save'].includes(submissionDialog.returnValue)) return;
     submission.withPdf = queryOne('[data-submission-file="pdf"]').checked;
+    if (submissionDialog.returnValue === 'sign') { signingForSubmission = true; actions.save(); return; }
     if (submission.signedChanged
         && !confirm('Uložením bez podpisu se z formuláře odstraní stávající elektronický podpis. Pokračovat?')) return;
     if (native) { native.postMessage({action: 'chooseSubmissionFolder', folder: pageData.folder}); return; }
@@ -1202,7 +1209,10 @@
   document.addEventListener('keydown', event => { if (event.key === 'Escape') closeMenus(); });
 
   const signDialog = queryOne('[data-sign-dialog]');
-  signDialog.addEventListener('close', () => { if (signDialog.returnValue === 'sign') actions.sign(); });
+  signDialog.addEventListener('close', () => {
+    if (signDialog.returnValue === 'sign') actions.sign();
+    else signingForSubmission = false;
+  });
 
   let lastField = null;
   page.addEventListener('focusin', event => { lastField = event.target.closest('input[name], select[name], textarea[name]') ?? lastField; });
@@ -1352,10 +1362,11 @@
       const body = JSON.stringify({password: certificates.password()});
       certificates.clearPassword();
       const response = await fetch('/save?s=' + SESSION + '&cert=' + encodeURIComponent(certSelect.value), {method: 'POST', body});
-      if (!response.ok) { setStatus('Chyba: ' + await response.text()); return; }
+      if (!response.ok) { signingForSubmission = false; setStatus('Chyba: ' + await response.text()); return; }
       const result = await response.json();
       signatures = result.signatures; changed = false; renderSignatures();
       savedStatus('Podepsáno a uloženo jako', result.saved);
+      submissionSigned();
       zfoSupportReminder(SESSION, status);
     },
   };
