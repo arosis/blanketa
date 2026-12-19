@@ -202,7 +202,7 @@ Stránky jsou na všech systémech stejné; s aplikací kolem sebe mluví přes 
 | `preferences.py` | okno Nastavení: čtení a ukládání voleb (aktualizace, hlášení chyb, připomínka podpory, časová razítka) |
 | `ui/settings.html`, `ui/settings.js` | rozhraní okna Nastavení |
 | `ui/fo2html.xsl` | doplněk XSLT zfo-editoru (obrázky, rozměry) |
-| `zfo_sign.py`, `zfo_verify.py` | podpis a ověření vrstev XMLDSig |
+| `zfo_sign.py`, `zfo_verify.py` | podpis a ověření vrstev XMLDSig a XAdES |
 | `pdf_sign.py` | vyplnění a podpis PDF, ověření podpisů |
 | `certstore.py` | podpisové identity na všech systémech: klíčenka (`keychain.py` + `macsign`), úložiště Windows (`winsign.ps1`), soubory `.pfx`; důvěryhodnost certifikátů podle systému |
 | `trustlist.py`, `revocation.py` | důvěryhodné seznamy EU a seznamy zrušených certifikátů |
