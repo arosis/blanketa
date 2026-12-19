@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import copy
 import hashlib
@@ -102,7 +103,20 @@ def sign_form(fo_bytes, key, cert, algorithm="sha256", values=None, strict=True,
             digest_function(etree.tostring(signed_properties, method="c14n", exclusive=True)).digest()).decode()
     signed_info = etree.tostring(signed_info_element, method="c14n", exclusive=True)
     signature_value.text = base64.b64encode(key.sign(signed_info, padding.PKCS1v15(), signature_hash)).decode()
+    if time_stamper is not None:
+        add_signature_time_stamp(signature, signature_value, time_stamper)
     return etree.tostring(signature, xml_declaration=True, encoding="UTF-8")
+
+
+def add_signature_time_stamp(signature, signature_value, time_stamper):
+    stamped = hashlib.sha256(etree.tostring(signature_value, method="c14n", exclusive=True)).digest()
+    token = asyncio.run(time_stamper.async_timestamp(stamped, "sha256"))
+    [qualifying] = signature.findall(f"{ds_tag('Object')}/{xades_tag('QualifyingProperties')}")
+    unsigned = etree.SubElement(etree.SubElement(qualifying, xades_tag("UnsignedProperties")),
+                                xades_tag("UnsignedSignatureProperties"))
+    time_stamp = etree.SubElement(unsigned, xades_tag("SignatureTimeStamp"))
+    etree.SubElement(time_stamp, ds_tag("CanonicalizationMethod"), Algorithm=EXCLUSIVE_C14N)
+    etree.SubElement(time_stamp, xades_tag("EncapsulatedTimeStamp")).text = base64.b64encode(token.dump()).decode()
 
 
 def add_reference(signed_info, uri, canonicalization, digest_method, **attributes):

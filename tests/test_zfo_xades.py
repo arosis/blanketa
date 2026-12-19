@@ -2,12 +2,16 @@ import base64
 import hashlib
 import unittest
 
+from asn1crypto import tsp
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 from lxml import etree
 from support import ROOT
+from time_stamp_service import STAMPED_AT, running_service
 
 import app
+import time_stamps
+import xades_verify
 import zfo_sign
 import zfo_verify
 from zfo_sign import DS, FM, XADES
@@ -67,6 +71,32 @@ class PlainLayer(unittest.TestCase):
     def test_time_stamper_without_xades_is_refused(self):
         with self.assertRaises(ValueError):
             signed(time_stamper=object())
+
+
+class StampedLayer(unittest.TestCase):
+    def setUp(self):
+        self.server, self.url = running_service()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+
+    def stamped(self):
+        return signed(xades=True, time_stamper=time_stamps.ServiceTimeStamper(self.url))
+
+    def test_stamp_covers_the_signature_value(self):
+        [stamp] = xades_verify.verify(self.stamped(), lambda uri: None)["stamps"]
+        self.assertEqual((stamp["intact"], stamp["at"], stamp["issuer"]), (True, STAMPED_AT.isoformat(), "Blanketa TEST TSA"))
+
+    def test_service_gets_only_a_digest(self):
+        self.stamped()
+        [(_headers, body)] = self.server.asked
+        imprint = tsp.TimeStampReq.load(body)["message_imprint"]["hashed_message"].native
+        self.assertEqual(len(imprint), 32)
+        self.assertNotIn(b"form", body)
+
+    def test_unavailable_service_raises_before_anything_is_returned(self):
+        self.server.answer = lambda _body: (503, b"")
+        with self.assertRaises(time_stamps.TimeStampUnavailable):
+            self.stamped()
 
 
 if __name__ == "__main__":
