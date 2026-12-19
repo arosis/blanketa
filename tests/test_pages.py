@@ -932,7 +932,8 @@ class PreparingASubmission(unittest.TestCase):
     %s
     console.log(JSON.stringify(submissionDialogText(...JSON.parse(process.argv[2]))));
     """
-    INFO = {"zfo": "zadost.zfo", "pdf": "zadost.pdf", "databox": None, "subject": None}
+    INFO = {"zfo": "zadost.zfo", "pdf": "zadost.pdf", "signedZfo": "zadost-podepsany.zfo", "signedPdf": "zadost-podepsany.pdf",
+            "signAgainZfo": "zadost-podepsany-2.zfo", "databox": None, "subject": None}
 
     def text(self, info, options=None, host="host"):
         function = re.search(r"const submissionDialogText = .*?\n  \}\);", ui_source("shell.js"), re.S).group(0)
@@ -961,9 +962,19 @@ class PreparingASubmission(unittest.TestCase):
         text = self.text(self.INFO, {"problems": 2, "signedChanged": True})
         self.assertEqual(text["warnings"], [
             "Formulář má nevyplněná povinná pole nebo chyby, jsou vyznačené ve formuláři. Uložit ho můžete i\u00a0tak.",
-            "Formulář jste po podpisu změnili. Podepište ho znovu tlačítkem „Podepsat a\u00a0uložit“, jinak se uloží bez podpisu."])
+            "Formulář jste po podpisu změnili. Podepište ho znovu tlačítkem „Podepsat a\u00a0uložit“, jinak se uloží bez podpisu. "
+            "Podepsaný formulář dostane jméno „zadost-podepsany-2.zfo“."])
         self.assertTrue(text["signAgain"])
         self.assertEqual(self.text(self.INFO)["warnings"], [])
+
+    def test_a_form_signed_since_its_last_change_shows_the_signed_names(self):
+        files = self.text(self.INFO, {"signedUnchanged": True})["files"]
+        self.assertEqual([file["name"] for file in files], ["zadost-podepsany.zfo", "zadost-podepsany.pdf"])
+        self.assertEqual([file["name"] for file in self.text(self.INFO)["files"]], ["zadost.zfo", "zadost.pdf"])
+
+    def test_the_dialog_is_told_whether_the_form_is_signed_since_its_last_change(self):
+        self.assertIn("submissionDialogText(info, {pdfFromForm: pdf, problems, signedChanged: submission.signedChanged, "
+                      "signedUnchanged: submission.signedUnchanged})", ui_source("shell.js"))
 
     def test_without_a_host_the_form_is_saved_where_it_is(self):
         self.assertEqual(self.text(self.INFO)["save"], "Vybrat složku a uložit")
@@ -983,6 +994,41 @@ class PreparingASubmission(unittest.TestCase):
                   "%s\nfolderOfThePreparedSubmission = '/podani'; zfoPdfFailed(); zfoPdfSaved('/jinde/x.pdf');"
                   "console.log(JSON.stringify(status));")
         self.assertEqual(json.loads(run_in_node(script % handlers)), "PDF uloženo do /jinde/x.pdf")
+
+    SIGNING = """
+    const posted = [], calls = [];
+    const native = {postMessage: message => posted.push(message)}, pageData = {folder: '/formulare'};
+    const queryOne = () => ({checked: true});
+    let handler;
+    const submissionDialog = {returnValue: 'sign', addEventListener: (event, listener) => { handler = listener; }};
+    const actions = {save: () => calls.push('save')};
+    let submission = {signedUnchanged: false, signedChanged: true};
+    %s
+    %s
+    handler().then(() => {
+      const waiting = signingForSubmission;
+      submissionSigned();
+      submissionSigned();
+      console.log(JSON.stringify({calls, waiting, posted, submission}));
+    });
+    """
+
+    def test_signing_from_the_dialog_goes_on_to_the_folder(self):
+        page = ui_source("shell.js")
+        helpers = re.search(r"let signingForSubmission = false;.*?\n  const submissionSigned = .*?\n  \};\n", page, re.S).group(0)
+        listener = re.search(r"submissionDialog\.addEventListener\('close', .*?\n  \}\);\n", page, re.S).group(0)
+        result = json.loads(run_in_node(self.SIGNING % (helpers, listener)))
+        self.assertEqual(result["calls"], ["save"])
+        self.assertTrue(result["waiting"])
+        self.assertEqual(result["posted"], [{"action": "chooseSubmissionFolder", "folder": "/formulare"}])
+        self.assertEqual(result["submission"], {"signedUnchanged": True, "signedChanged": False, "withPdf": True})
+
+    def test_signing_ends_the_waiting_submission_whatever_happens(self):
+        page = ui_source("shell.js")
+        self.assertIn("signDialog.addEventListener('close', () => {\n    if (signDialog.returnValue === 'sign') actions.sign();\n"
+                      "    else signingForSubmission = false;\n  });", page)
+        self.assertIn("savedStatus('Podepsáno a uloženo jako', result.saved);\n      submissionSigned();", page)
+        self.assertIn("if (!response.ok) { signingForSubmission = false; setStatus('Chyba: ' + await response.text()); return; }", page)
 
     def test_the_menu_the_send_buttons_and_the_stopped_scripts_open_it(self):
         page = ui_source("shell.js")

@@ -176,7 +176,8 @@ class PreparingOnTheServer(unittest.TestCase):
 
     def test_info_names_the_files_and_the_recipient(self):
         self.assertEqual(app.submission_info(self.session),
-                         {"zfo": "zadost.zfo", "pdf": "zadost.pdf", "databox": "5ffu6xk",
+                         {"zfo": "zadost.zfo", "pdf": "zadost.pdf", "signedZfo": "zadost.zfo", "signedPdf": "zadost.pdf",
+                          "signAgainZfo": "zadost-podepsany.zfo", "databox": "5ffu6xk",
                           "subject": "Oznámení o nástupu do zaměstnání"})
 
     def test_the_form_is_saved_into_the_folder_and_becomes_the_open_form(self):
@@ -201,6 +202,21 @@ class PreparingOnTheServer(unittest.TestCase):
         result = self.prepare()
         self.assertEqual((Path(result["saved"]).name, Path(result["pdf"]).name), ("zadost (2).zfo", "zadost (2).pdf"))
 
+    def test_a_pdf_alone_in_the_folder_moves_the_form_to_a_name_free_for_both(self):
+        (self.folder / "zadost.pdf").write_bytes(b"y")
+        result = self.prepare()
+        self.assertEqual((Path(result["saved"]).name, Path(result["pdf"]).name), ("zadost (2).zfo", "zadost (2).pdf"))
+        self.assertEqual((self.folder / "zadost.pdf").read_bytes(), b"y")
+
+    def test_without_its_pdf_the_form_keeps_its_name_next_to_another_pdf(self):
+        (self.folder / "zadost.pdf").write_bytes(b"y")
+        self.assertEqual(Path(self.prepare(with_pdf=False)["saved"]).name, "zadost.zfo")
+
+    def test_a_copied_signed_form_and_its_pdf_share_the_name(self):
+        (self.folder / "zadost.pdf").write_bytes(b"y")
+        result = self.prepare(keep_signed=True)
+        self.assertEqual((Path(result["saved"]).name, Path(result["pdf"]).name), ("zadost (2).zfo", "zadost (2).pdf"))
+
     def test_a_form_signed_since_its_last_change_is_copied_byte_for_byte(self):
         result = self.prepare(keep_signed=True, with_pdf=False)
         self.assertEqual(Path(result["saved"]).read_bytes(), self.source.read_bytes())
@@ -214,6 +230,12 @@ class PreparingOnTheServer(unittest.TestCase):
                 .not_valid_after(datetime(2040, 1, 1)).sign(key, hashes.SHA256()))
         with mock.patch.object(app.certstore, "load_identity", return_value=(key, cert)):
             return Path(app.save_zfo(self.session, "test")["saved"])
+
+    def test_info_names_the_signed_form_it_would_keep(self):
+        signed = self.sign()
+        info = app.submission_info(self.session)
+        self.assertEqual((info["signedZfo"], info["signedPdf"]), (signed.name, f"{signed.stem}.pdf"))
+        self.assertEqual(info["zfo"], "zadost.zfo")
 
     def test_preparing_right_after_signing_saves_the_signed_form(self):
         signed = self.sign()

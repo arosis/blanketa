@@ -321,6 +321,7 @@ class Bridge:
         if self._is_new_file_in_submission_folder(path, (".zfo", ".fo")) and Path(path).is_file():
             self._form.path = Path(path)
             window.set_title(self._form.path.name)
+            self._app.remember_recent_file(self._form.path)
 
     def _save_attachments(self, window, request):
         files = request.get("files")
@@ -470,7 +471,8 @@ class DesktopApp:
         remembered = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
         return [file for file in remembered if Path(file).exists()][:MAX_RECENT_FILES]
 
-    def _remember_recent_file(self, path):
+    def remember_recent_file(self, path):
+        path = Path(path).resolve()
         others = [file for file in self.recent_files() if file != str(path)]
         self._recent_files_path().write_text(json.dumps([str(path)] + others), encoding="utf-8")
 
@@ -482,7 +484,7 @@ class DesktopApp:
         self.windows.append(form)
         form.window.events.closed += lambda: self.windows.remove(form)
         if path:
-            self._remember_recent_file(path)
+            self.remember_recent_file(path)
         for empty_window in empty_windows:
             empty_window.window.destroy()
         return form

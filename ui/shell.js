@@ -994,10 +994,10 @@
     folderOfThePreparedSubmission = null;
     setStatus(reason ? `PDF se nepodařilo uložit: ${reason}` : 'PDF se nepodařilo uložit.');
   };
-  const submissionDialogText = (info, {pdfFromForm = false, problems = 0, signedChanged = false} = {}) => ({
+  const submissionDialogText = (info, {pdfFromForm = false, problems = 0, signedChanged = false, signedUnchanged = false} = {}) => ({
     files: [
-      {name: info.zfo, note: 'vyplněný formulář', checked: true, fixed: true},
-      {name: info.pdf, note: pdfFromForm ? 'formulář ho k\u00a0podání přikládá' : 'PDF formuláře', checked: pdfFromForm, fixed: false},
+      {name: signedUnchanged ? info.signedZfo : info.zfo, note: 'vyplněný formulář', checked: true, fixed: true},
+      {name: signedUnchanged ? info.signedPdf : info.pdf, note: pdfFromForm ? 'formulář ho k\u00a0podání přikládá' : 'PDF formuláře', checked: pdfFromForm, fixed: false},
     ],
     recipient: [
       ...(info.databox ? [{label: 'Datová schránka úřadu', value: info.databox}] : []),
@@ -1008,7 +1008,7 @@
       : 'Pošlete podání úřadu, kterému je formulář určen: datovou schránkou z\u00a0Datovky nebo z\u00a0webu datové schránky, nebo ho nahrajte na portál úřadu.',
     warnings: [
       ...(problems ? ['Formulář má nevyplněná povinná pole nebo chyby, jsou vyznačené ve formuláři. Uložit ho můžete i\u00a0tak.'] : []),
-      ...(signedChanged ? ['Formulář jste po podpisu změnili. Podepište ho znovu tlačítkem „Podepsat a\u00a0uložit“, jinak se uloží bez podpisu.'] : []),
+      ...(signedChanged ? [`Formulář jste po podpisu změnili. Podepište ho znovu tlačítkem „Podepsat a\u00a0uložit“, jinak se uloží bez podpisu. Podepsaný formulář dostane jméno „${info.signAgainZfo}“.`] : []),
     ],
     signAgain: signedChanged,
     save: native ? 'Vybrat složku a uložit' : 'Uložit formulář',
@@ -1056,14 +1056,21 @@
     const problems = await runCheck();
     const signedByTheUser = signatures.some(signature => !signature.publisher);
     submission = {signedUnchanged: signedByTheUser && !changed, signedChanged: signedByTheUser && changed};
-    renderSubmissionDialog(submissionDialogText(info, {pdfFromForm: pdf, problems, signedChanged: submission.signedChanged}));
+    renderSubmissionDialog(submissionDialogText(info, {pdfFromForm: pdf, problems, signedChanged: submission.signedChanged, signedUnchanged: submission.signedUnchanged}));
     submissionDialog.returnValue = '';
     submissionDialog.showModal();
   };
+  let signingForSubmission = false;
+  const submissionSigned = () => {
+    if (!signingForSubmission) return;
+    signingForSubmission = false;
+    Object.assign(submission, {signedUnchanged: true, signedChanged: false});
+    native?.postMessage({action: 'chooseSubmissionFolder', folder: pageData.folder});
+  };
   submissionDialog.addEventListener('close', async () => {
-    if (submissionDialog.returnValue === 'sign') { actions.save(); return; }
-    if (submissionDialog.returnValue !== 'save') return;
+    if (!['sign', 'save'].includes(submissionDialog.returnValue)) return;
     submission.withPdf = queryOne('[data-submission-file="pdf"]').checked;
+    if (submissionDialog.returnValue === 'sign') { signingForSubmission = true; actions.save(); return; }
     if (submission.signedChanged
         && !confirm('Uložením bez podpisu se z formuláře odstraní stávající elektronický podpis. Pokračovat?')) return;
     if (native) { native.postMessage({action: 'chooseSubmissionFolder', folder: pageData.folder}); return; }
@@ -1202,7 +1209,10 @@
   document.addEventListener('keydown', event => { if (event.key === 'Escape') closeMenus(); });
 
   const signDialog = queryOne('[data-sign-dialog]');
-  signDialog.addEventListener('close', () => { if (signDialog.returnValue === 'sign') actions.sign(); });
+  signDialog.addEventListener('close', () => {
+    if (signDialog.returnValue === 'sign') actions.sign();
+    else signingForSubmission = false;
+  });
 
   let lastField = null;
   page.addEventListener('focusin', event => { lastField = event.target.closest('input[name], select[name], textarea[name]') ?? lastField; });
@@ -1352,10 +1362,11 @@
       const body = JSON.stringify({password: certificates.password()});
       certificates.clearPassword();
       const response = await fetch('/save?s=' + SESSION + '&cert=' + encodeURIComponent(certSelect.value), {method: 'POST', body});
-      if (!response.ok) { setStatus('Chyba: ' + await response.text()); return; }
+      if (!response.ok) { signingForSubmission = false; setStatus('Chyba: ' + await response.text()); return; }
       const result = await response.json();
       signatures = result.signatures; changed = false; renderSignatures();
       savedStatus('Podepsáno a uloženo jako', result.saved);
+      submissionSigned();
       zfoSupportReminder(SESSION, status);
     },
   };

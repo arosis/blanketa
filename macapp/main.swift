@@ -239,6 +239,7 @@ final class FormWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKUI
                 file = saved
                 window.title = saved.lastPathComponent
                 window.representedURL = saved
+                RecentFiles.remember(saved)
             }
         case "saveAttachment":
             if let files = AttachmentRequest.files(body["files"]) {
@@ -504,9 +505,11 @@ enum RecentFiles {
         (UserDefaults.standard.stringArray(forKey: key) ?? [])
             .filter { FileManager.default.fileExists(atPath: $0) }.map { URL(fileURLWithPath: $0) }
     }
-    static func add(_ url: URL) {
+    static func remember(_ url: URL) {
+        let url = url.resolvingSymlinksInPath()
         let paths = [url.path] + (UserDefaults.standard.stringArray(forKey: key) ?? []).filter { $0 != url.path }
         UserDefaults.standard.set(Array(paths.prefix(10)), forKey: key)
+        NSDocumentController.shared.noteNewRecentDocumentURL(url)
     }
 }
 
@@ -596,8 +599,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func open(_ url: URL) {
         let emptyWindows = windows.filter { $0.file == nil }
         track(FormWindow(file: url))
-        RecentFiles.add(url)
-        NSDocumentController.shared.noteNewRecentDocumentURL(url)
+        RecentFiles.remember(url)
         // The request may come from the empty window's own page, so it closes once that call has returned.
         DispatchQueue.main.async { emptyWindows.forEach { $0.window.close() } }
     }

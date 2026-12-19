@@ -393,11 +393,45 @@ class DesktopSubmission(unittest.TestCase):
         self.window.set_title.assert_called_once_with("zadost.zfo")
         self.assertEqual(self.bridge._form.path, self.folder / "zadost.zfo")
 
+    def test_the_form_saved_into_the_chosen_folder_becomes_a_recent_file(self):
+        self.choose(str(self.folder))
+        (self.folder / "zadost.zfo").write_bytes(b"x")
+        self.bridge.message({"action": "formSavedAs", "path": "/jinde/zadost.zfo"})
+        self.bridge._app.remember_recent_file.assert_not_called()
+        self.bridge.message({"action": "formSavedAs", "path": str(self.folder / "zadost.zfo")})
+        self.bridge._app.remember_recent_file.assert_called_once_with(self.folder / "zadost.zfo")
+
+    def test_the_macos_app_remembers_the_saved_form_too(self):
+        main = (ROOT / "macapp/main.swift").read_text(encoding="utf-8")
+        saved_as = main[main.index('case "formSavedAs":'):main.index('case "saveAttachment":')]
+        self.assertIn("RecentFiles.remember(saved)", saved_as)
+
     def test_a_plain_fo_form_names_the_window_too(self):
         self.choose(str(self.folder))
         (self.folder / "zadost.fo").write_bytes(b"x")
         self.bridge.message({"action": "formSavedAs", "path": str(self.folder / "zadost.fo")})
         self.window.set_title.assert_called_once_with("zadost.fo")
+
+
+class RecentFiles(unittest.TestCase):
+    def test_a_file_reached_through_a_link_is_remembered_once(self):
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        real = Path(home.name).resolve() / "formulare"
+        real.mkdir()
+        (real / "zadost.zfo").write_bytes(b"x")
+        link = Path(home.name) / "odkaz"
+        link.symlink_to(real, target_is_directory=True)
+        app = desktop.DesktopApp.__new__(desktop.DesktopApp)
+        with mock.patch.object(desktop.DesktopApp, "_recent_files_path", return_value=Path(home.name) / "recent.json"):
+            app.remember_recent_file(real / "zadost.zfo")
+            app.remember_recent_file(link / "zadost.zfo")
+            self.assertEqual(app.recent_files(), [str(real / "zadost.zfo")])
+
+    def test_the_macos_app_remembers_the_file_itself(self):
+        main = (ROOT / "macapp/main.swift").read_text(encoding="utf-8")
+        remember = main[main.index("static func remember(_ url: URL) {"):]
+        self.assertIn("let url = url.resolvingSymlinksInPath()", remember[:remember.index("\n    }\n")])
 
 
 class UpdateInstall(unittest.TestCase):
