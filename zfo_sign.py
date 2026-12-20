@@ -71,14 +71,15 @@ def sign_form(fo_bytes, key, cert, algorithm="sha256", values=None, strict=True,
     inner = etree.fromstring(fo_bytes, etree.XMLParser(huge_tree=True))
     if values:
         fill_data_instance(inner, values, strict)
-    signature_id, object_id, qualifying_id, properties_id = new_unique_ids(inner, 4)
+    signature_id, object_id, qualifying_id, properties_id, reference_id = new_unique_ids(inner, 5)
     signed_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     signature = etree.Element(ds_tag("Signature"), nsmap={"dsig": DS}, Id=signature_id)
     signed_info_element = etree.SubElement(signature, ds_tag("SignedInfo"))
     etree.SubElement(signed_info_element, ds_tag("CanonicalizationMethod"), Algorithm=EXCLUSIVE_C14N)
     etree.SubElement(signed_info_element, ds_tag("SignatureMethod"), Algorithm=signature_method)
-    digest_value = add_reference(signed_info_element, "#" + object_id, C14N, digest_method)
+    digest_value = add_reference(signed_info_element, "#" + object_id, C14N, digest_method,
+                                 **({"Id": reference_id} if xades else {}))
     if xades:
         properties_digest_value = add_reference(signed_info_element, "#" + properties_id, EXCLUSIVE_C14N, digest_method,
                                                 Type=SIGNED_PROPERTIES_TYPE)
@@ -98,7 +99,7 @@ def sign_form(fo_bytes, key, cert, algorithm="sha256", values=None, strict=True,
         digest_function(etree.tostring(signed_object, method="c14n", exclusive=False)).digest()).decode()
     if xades:
         signed_properties = add_qualifying_properties(signature, qualifying_id, properties_id, signed_at, certificate_der,
-                                                      "#" + object_id)
+                                                      "#" + reference_id)
         properties_digest_value.text = base64.b64encode(
             digest_function(etree.tostring(signed_properties, method="c14n", exclusive=True)).digest()).decode()
     signed_info = etree.tostring(signed_info_element, method="c14n", exclusive=True)
@@ -127,7 +128,7 @@ def add_reference(signed_info, uri, canonicalization, digest_method, **attribute
     return etree.SubElement(reference, ds_tag("DigestValue"))
 
 
-def add_qualifying_properties(signature, qualifying_id, properties_id, signed_at, certificate_der, signed_object_uri):
+def add_qualifying_properties(signature, qualifying_id, properties_id, signed_at, certificate_der, data_reference_uri):
     holder = etree.SubElement(signature, ds_tag("Object"), Id=qualifying_id)
     qualifying = etree.SubElement(holder, xades_tag("QualifyingProperties"), nsmap={"xades": XADES},
                                   Target="#" + signature.get("Id"))
@@ -140,7 +141,7 @@ def add_qualifying_properties(signature, qualifying_id, properties_id, signed_at
     etree.SubElement(certificate_digest, ds_tag("DigestValue")).text = base64.b64encode(
         hashlib.sha256(certificate_der).digest()).decode()
     data_format = etree.SubElement(etree.SubElement(signed_properties, xades_tag("SignedDataObjectProperties")),
-                                   xades_tag("DataObjectFormat"), ObjectReference=signed_object_uri)
+                                   xades_tag("DataObjectFormat"), ObjectReference=data_reference_uri)
     etree.SubElement(data_format, xades_tag("MimeType")).text = "text/xml"
     return signed_properties
 

@@ -781,7 +781,8 @@
     const revocation = window.zfoRevocation;
     const level = !signature.intact || revocation.revokedBeforeSigning(signature) ? 'bad'
       : (signature.trusted && !expired && !revocation.revoked(signature)) ? 'ok' : 'warn';
-    const state = !signature.intact ? 'Podpis je porušen – obsah byl po podpisu změněn'
+    const state = !signature.intact ? (signature.broken_reason ? 'Podpis je neplatný – ' + escapeHtml(signature.broken_reason)
+                                       : 'Podpis je porušen – obsah byl po podpisu změněn')
       : revocation.state(signature) ? revocation.state(signature)
       : signature.trusted ? 'Podpis je platný, certifikát je důvěryhodný'
       : signature.unverifiable ? 'Obsah je neporušený, důvěryhodnost certifikátu se nepodařilo ověřit'

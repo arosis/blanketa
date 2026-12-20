@@ -57,8 +57,9 @@ class XadesLayer(unittest.TestCase):
         self.assertEqual(self.only("//xades:SigningCertificateV2/xades:Cert/xades:CertDigest/dsig:DigestValue").text,
                          base64.b64encode(hashlib.sha256(der).digest()).decode())
         data_format = self.only("//xades:DataObjectFormat")
-        signed_object = self.layer.find(f"{{{DS}}}SignedInfo/{{{DS}}}Reference").get("URI")
-        self.assertEqual(data_format.get("ObjectReference"), signed_object)
+        data_reference = self.layer.find(f"{{{DS}}}SignedInfo/{{{DS}}}Reference")
+        self.assertTrue(data_reference.get("Id"))
+        self.assertEqual(data_format.get("ObjectReference"), "#" + data_reference.get("Id"))
         self.assertEqual(data_format.findtext(f"{{{XADES}}}MimeType"), "text/xml")
 
     def test_xades_leaves_the_inner_layers_as_they_were(self):
@@ -138,7 +139,32 @@ class XadesVerification(unittest.TestCase):
         self.assertTrue(user["intact"])
 
     def test_xades_one_one_one_is_shown_as_broken(self):
-        with mock.patch.object(zfo_sign, "XADES", "http://uri.etsi.org/01903/v1.1.1#"):
+        with mock.patch.object(zfo_sign, "XADES", "http://uri.etsi.org/01903/v1.1.1#"), \
+                mock.patch.object(zfo_sign, "SIGNED_PROPERTIES_TYPE", "http://uri.etsi.org/01903/v1.1.1#SignedProperties"):
+            layer = signed(xades=True)
+        [user] = outer(judged(layer))
+        self.assertEqual((user["intact"], user.get("format")), (False, "XAdES"))
+        self.assertTrue(user["broken_reason"])
+
+    def test_signer_comes_from_the_signing_certificate_not_the_first_one_listed(self):
+        layer = signed(xades=True)
+        x509data = layer.find(f"{{{DS}}}KeyInfo/{{{DS}}}X509Data")
+        other = x509.load_pem_x509_certificate((ROOT / "pki/ca.crt").read_bytes())
+        listed_first = etree.Element(f"{{{DS}}}X509Certificate")
+        listed_first.text = base64.b64encode(other.public_bytes(serialization.Encoding.DER)).decode()
+        x509data.insert(0, listed_first)
+        [user] = outer(judged(layer))
+        self.assertEqual(user["certificate"], hashlib.sha256(CERT.public_bytes(serialization.Encoding.DER)).hexdigest())
+        self.assertEqual(user["subject"], CERT.subject.get_attributes_for_oid(x509.NameOID.COMMON_NAME)[0].value)
+
+    def test_layer_signing_only_its_properties_is_not_intact(self):
+        add_reference = zfo_sign.add_reference
+
+        def without_data(signed_info, uri, canonicalization, digest_method, **attributes):
+            if "Type" in attributes:
+                return add_reference(signed_info, uri, canonicalization, digest_method, **attributes)
+            return etree.Element(f"{{{DS}}}DigestValue")
+        with mock.patch.object(zfo_sign, "add_reference", without_data):
             layer = signed(xades=True)
         [user] = outer(judged(layer))
         self.assertFalse(user["intact"])

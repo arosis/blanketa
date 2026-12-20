@@ -1141,6 +1141,7 @@ class XadesSigning(unittest.TestCase):
         card = re.search(r"  function signatureCard\(signature\) \{.*?\n  \}\n", ui_source("shell.js"), re.S).group(0)
         self.assertIn("Podpis ve formátu XAdES.", card)
         self.assertIn("window.zfoStampLine(signature)", card)
+        self.assertIn("signature.broken_reason", card)
 
     def test_the_pages_share_one_stamp_line(self):
         for name in ("pdf.mjs", "container.js"):
