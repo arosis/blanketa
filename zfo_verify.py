@@ -92,34 +92,48 @@ def signature_layers(signature):
         signature = signed_object_element.find(f"{{{DS}}}Signature") if signed_object_element is not None else None
 
 
+def describe_signer(cert):
+    subject = cert.subject.rfc4514_string()
+    subject_names = cert.subject.get_attributes_for_oid(x509.NameOID.COMMON_NAME)
+    issuer_names = cert.issuer.get_attributes_for_oid(x509.NameOID.COMMON_NAME)
+    return {
+        "subject": subject_names[0].value if subject_names else subject,
+        "issuer": issuer_names[0].value if issuer_names else cert.issuer.rfc4514_string(),
+        "publisher": "602XML" in subject,
+        # Form Filler: "Publication Key" = the form's publisher; "License Key" = only the licence of the
+        # designer tool, a form with no publication layer "has not been published yet".
+        "role": "publication" if "Publication Key" in subject else "license" if "License Key" in subject else None,
+        "not_after": cert.not_valid_after_utc.isoformat(),
+        "der": cert.public_bytes(serialization.Encoding.DER),
+    }
+
+
 def describe_signature_layers(root):
     result = []
     for signature in signature_layers(root):
         digests, status, cert = check_signature_layer(signature)
-        subject_names = cert.subject.get_attributes_for_oid(x509.NameOID.COMMON_NAME)
-        issuer_names = cert.issuer.get_attributes_for_oid(x509.NameOID.COMMON_NAME)
         signed_at = signature.xpath("dsig:Object/dsig:SignatureProperties/dsig:SignatureProperty[@Target=$target]//@datetime",
                                     namespaces={"dsig": DS}, target=f"#{signature.get('Id')}")
         result.append({
-            "subject": subject_names[0].value if subject_names else cert.subject.rfc4514_string(),
-            "issuer": issuer_names[0].value if issuer_names else cert.issuer.rfc4514_string(),
-            "publisher": "602XML" in cert.subject.rfc4514_string(),
-            # Form Filler: "Publication Key" = the form's publisher; "License Key" = only the licence of the
-            # designer tool, a form with no publication layer "has not been published yet".
-            "role": ("publication" if "Publication Key" in cert.subject.rfc4514_string()
-                     else "license" if "License Key" in cert.subject.rfc4514_string() else None),
+            **describe_signer(cert),
             "intact": status == "OK" and bool(digests) and all(ok for _, ok in digests),
-            "not_after": cert.not_valid_after_utc.isoformat(),
             "signed_at": signed_at[0] if signed_at else None,
-            "der": cert.public_bytes(serialization.Encoding.DER),
         })
     return result
 
 
 def print_verification(signature):
+    import xades_verify  # it imports this module
+
     ok = True
     for depth, layer in enumerate(signature_layers(signature)):
         indent = "  " * depth
+        xades = xades_verify.zfo_layer(layer)
+        if xades is not None:
+            status = "OK" if xades["intact"] else f"FAIL {xades['broken_reason']}"
+            print(indent + f"signature {layer.get('Id')} (XAdES): {status} | {xades.get('subject', '')}")
+            ok &= xades["intact"]
+            continue
         digests, status, cert = check_signature_layer(layer)
         for uri, match in digests:
             print(indent + f"digest {uri}: {'OK' if match else 'MISMATCH'}")

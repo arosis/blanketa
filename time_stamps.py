@@ -113,10 +113,12 @@ class ServiceTimeStamper(TimeStamper):
         self.url = url
         self.user = user
         self.password = password
+        self.reserved_room = None
 
     async def async_dummy_response(self, md_algorithm):
         # pyHanko would ask the service for a throwaway token just to measure it; a paid service charges for that one too.
-        return cms.ContentInfo({"content_type": "data", "content": bytes(ROOM_FOR_TOKEN)})
+        self.reserved_room = ROOM_FOR_TOKEN
+        return cms.ContentInfo({"content_type": "data", "content": bytes(self.reserved_room)})
 
     async def async_timestamp(self, message_digest, md_algorithm):
         try:
@@ -126,7 +128,7 @@ class ServiceTimeStamper(TimeStamper):
             raise TimeStampUnavailable("Služba časových razítek razítko nevydala.") from error
         if stamped != message_digest:
             raise TimeStampUnavailable("Služba časových razítek orazítkovala něco jiného než tento podpis.")
-        if len(token.dump()) > ROOM_FOR_TOKEN:
+        if self.reserved_room is not None and len(token.dump()) > self.reserved_room:
             raise TimeStampUnavailable("Časové razítko od této služby je větší, než kolik místa na ně Blanketa v podpisu nechává.")
         return token
 

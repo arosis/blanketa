@@ -37,6 +37,7 @@ import support_reminder
 import time_stamps
 import update_check
 import update_install
+import xades_verify
 import zfo_sign
 import zfo_verify
 from zfoengine import api as engine
@@ -387,7 +388,7 @@ def render_zfo_page(name, blank=False, data=None, lists_waited_for=False):
         "signatures": zfo_signatures(fo), "page": page_geometry(doc), "colors": field_colors(doc),
         "info": {**form_info(name), "missing_lists": bool(unfilled_lists)},
         "blank": blank, "buttons": user_buttons(doc), "codes": binds_of_lists_showing_codes(doc),
-        "submissionProfiles": submission.submission_profiles(doc)}, fonts=embedded_fonts(doc))
+        "submissionProfiles": submission.submission_profiles(doc), "time_stamp": time_stamp_state()}, fonts=embedded_fonts(doc))
     return html.replace("</head>", OPENING_PLACEHOLDER_STYLE + "</head>", 1).replace("</body>", shell + "</body>", 1)
 
 
@@ -440,7 +441,11 @@ def page_geometry(doc):
 
 
 def zfo_signatures(fo):
-    return add_trust_verdicts(zfo_verify.describe_signature_layers(parse_fo(fo)))
+    root = parse_fo(fo)
+    layers = zfo_verify.describe_signature_layers(root)
+    for layer, element in zip(layers, zfo_verify.signature_layers(root), strict=True):
+        layer.update(xades_verify.zfo_layer(element) or {})
+    return add_trust_verdicts(layers)
 
 
 def binds_with_unsupported_scripts(doc):
@@ -489,13 +494,13 @@ def form_info(name):
             "version": attribute_or_default(params, "xmlcore-version"), "scripts": len(binds_with_unsupported_scripts(fo))}
 
 
-def filled_form(session, key=None, cert=None):
+def filled_form(session, key=None, cert=None, xades=False, time_stamper=None):
     doc = publisher_layer(parse_fo(zfo_verify.read_form_fo(form_path(session["name"]))))
     remove_data_objects(doc)
     etree.SubElement(doc, f"{{{DS}}}Object").append(copy.deepcopy(engine.data_element(session["doc"])))
     if key is None:
         return etree.tostring(doc, xml_declaration=True, encoding="UTF-8")
-    return zfo_sign.sign_form(etree.tostring(doc), key, cert, "sha256")
+    return zfo_sign.sign_form(etree.tostring(doc), key, cert, "sha256", xades=xades, time_stamper=time_stamper)
 
 
 def stamped_with_saving_time(zip_info):
@@ -602,10 +607,13 @@ def import_data(session, xml):
     return {"import": token}
 
 
-def save_zfo(session, identity_id=None, password=None):
+def save_zfo(session, identity_id=None, password=None, xades=False, time_stamp=None):
     name = session["name"]
+    if time_stamp is not None and not xades:
+        raise ValueError("Časové razítko lze připojit jen k\u00a0podpisu XAdES.")
     if identity_id:
-        fo = filled_form(session, *certstore.load_identity(identity_id, password))
+        time_stamper = None if time_stamp is None else time_stamps.service_time_stamper(time_stamp.get("password"))
+        fo = filled_form(session, *certstore.load_identity(identity_id, password), xades=xades, time_stamper=time_stamper)
         target = output_path(name)
         session["signed_file"] = target
     else:
@@ -866,7 +874,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def _save_zfo(self, session, query, body):
         try:
-            result = save_zfo(session, first_query_value(query, "cert") or None, json.loads(body or b"{}").get("password"))
+            request = json.loads(body or b"{}")
+            if not isinstance(request, dict) or not isinstance(request.get("xades", False), bool) \
+                    or not isinstance(request.get("time_stamp"), (dict, type(None))):
+                raise ValueError("Neplatný požadavek.")
+            result = save_zfo(session, first_query_value(query, "cert") or None, request.get("password"),
+                              request.get("xades", False), request.get("time_stamp"))
+        except time_stamps.TimeStampUnavailable as error:
+            return self._send_response(TIME_STAMP_UNAVAILABLE, str(error).encode(), PLAIN_TEXT_UTF8)
         except (LookupError, RuntimeError, ValueError, OSError) as error:
             return self._send_error_message(error)
         return self._send_json(result)

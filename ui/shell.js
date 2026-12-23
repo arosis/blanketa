@@ -781,7 +781,8 @@
     const revocation = window.zfoRevocation;
     const level = !signature.intact || revocation.revokedBeforeSigning(signature) ? 'bad'
       : (signature.trusted && !expired && !revocation.revoked(signature)) ? 'ok' : 'warn';
-    const state = !signature.intact ? 'Podpis je porušen – obsah byl po podpisu změněn'
+    const state = !signature.intact ? (signature.broken_reason ? 'Podpis je neplatný – ' + escapeHtml(signature.broken_reason)
+                                       : 'Podpis je porušen – obsah byl po podpisu změněn')
       : revocation.state(signature) ? revocation.state(signature)
       : signature.trusted ? 'Podpis je platný, certifikát je důvěryhodný'
       : signature.unverifiable ? 'Obsah je neporušený, důvěryhodnost certifikátu se nepodařilo ověřit'
@@ -792,6 +793,8 @@
       ${signature.trust_source === 'eu' ? '<div class="meta">Vydavatel je v důvěryhodném seznamu EU.</div>' : ''}
       ${signature.unverifiable ? `<div class="meta">${escapeHtml(signature.reason)}</div>` : ''}
       ${revocation.line(signature)}
+      ${signature.format === 'XAdES' ? '<div class="meta">Podpis ve formátu XAdES.</div>' : ''}
+      ${window.zfoStampLine(signature)}
       <div class="meta">Podepsáno: ${formatDateTime(signature.signed_at)}<br>Vystavil: ${escapeHtml(signature.issuer)}<br>
         ${expired ? 'Platnost certifikátu skončila' : 'Certifikát platí do'} ${new Date(signature.not_after).toLocaleDateString('cs-CZ')}</div>
     </div>`;
@@ -1209,6 +1212,27 @@
   document.addEventListener('keydown', event => { if (event.key === 'Escape') closeMenus(); });
 
   const signDialog = queryOne('[data-sign-dialog]');
+  const TIME_STAMP_UNAVAILABLE = 424;
+  const xadesChoice = queryOne('[data-xades]');
+  const timeStampBox = queryOne('[data-time-stamp]');
+  const timeStamp = window.zfoTimeStamp(timeStampBox, pageData.time_stamp, SESSION);
+  const showTimeStampChoice = () => { timeStampBox.hidden = !xadesChoice.checked; };
+  try { xadesChoice.checked = localStorage.getItem('zfo-xades') === 'true'; } catch {}
+  xadesChoice.addEventListener('change', showTimeStampChoice);
+  showTimeStampChoice();
+  const signatureRequest = (password, xades, stamp) => ({password, xades, time_stamp: xades && stamp ? stamp : null});
+  const stampFailedDialog = queryOne('[data-stamp-failed]');
+  const askToSignWithoutStamp = reason => {
+    queryOne('[data-stamp-failed-reason]').textContent = reason;
+    stampFailedDialog.returnValue = '';
+    stampFailedDialog.addEventListener('close', () => {
+      if (stampFailedDialog.returnValue === 'sign') { actions.sign(null); return; }
+      certificates.clearPassword();
+      signingForSubmission = false;
+      setStatus('Podepisování zrušeno');
+    }, {once: true});
+    stampFailedDialog.showModal();
+  };
   signDialog.addEventListener('close', () => {
     if (signDialog.returnValue === 'sign') actions.sign();
     else signingForSubmission = false;
@@ -1351,19 +1375,40 @@
       signatures = result.signatures; changed = false; renderSignatures();
       savedStatus('Uloženo do', result.saved);
     },
-    save: () => { closeMenus(); signDialog.returnValue = ''; signDialog.showModal(); certSelect.focus(); certificates.refresh(); },
-    sign: async () => {
+    save: () => {
+      closeMenus(); signDialog.returnValue = ''; signDialog.showModal(); certSelect.focus(); certificates.refresh(); timeStamp.refresh();
+    },
+    sign: async (stamp = xadesChoice.checked ? timeStamp.wanted() : undefined) => {
       await queue;
       if (!certSelect.value) { setStatus('Vyber certifikát pro podpis.'); actions.save(); return; }
       const missingPassword = certificates.missingPasswordMessage();
       if (missingPassword) { setStatus(missingPassword); actions.save(); return; }
       certificates.remember();
-      setStatus('Podepisuji… (token si může vyžádat PIN)');
-      const body = JSON.stringify({password: certificates.password()});
-      certificates.clearPassword();
-      const response = await fetch('/save?s=' + SESSION + '&cert=' + encodeURIComponent(certSelect.value), {method: 'POST', body});
-      if (!response.ok) { signingForSubmission = false; setStatus('Chyba: ' + await response.text()); return; }
-      const result = await response.json();
+      try { localStorage.setItem('zfo-xades', String(xadesChoice.checked)); } catch {}
+      if (xadesChoice.checked) {
+        try { await timeStamp.store(); } catch (error) { setStatus('Chyba: ' + error.message); actions.save(); return; }
+      }
+      setStatus(stamp ? 'Podepisuji a žádám o časové razítko…' : 'Podepisuji… (token si může vyžádat PIN)');
+      const body = JSON.stringify(signatureRequest(certificates.password(), xadesChoice.checked, stamp));
+      let result;
+      let keepPasswordForRetry = false;
+      try {
+        const response = await fetch('/save?s=' + SESSION + '&cert=' + encodeURIComponent(certSelect.value), {method: 'POST', body});
+        if (response.status === TIME_STAMP_UNAVAILABLE) {
+          const reason = await response.text();
+          keepPasswordForRetry = true;
+          askToSignWithoutStamp(reason);
+          return;
+        }
+        if (!response.ok) throw new Error(await response.text());
+        result = await response.json();
+      } catch (error) {
+        signingForSubmission = false;
+        setStatus('Chyba: ' + error.message);
+        return;
+      } finally {
+        if (!keepPasswordForRetry) certificates.clearPassword();
+      }
       signatures = result.signatures; changed = false; renderSignatures();
       savedStatus('Podepsáno a uloženo jako', result.saved);
       submissionSigned();
