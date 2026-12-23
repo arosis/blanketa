@@ -26,6 +26,7 @@ import asic_verify  # noqa: E402
 import certstore  # noqa: E402
 import pdf_sign  # noqa: E402
 import time_stamps  # noqa: E402
+import xades_verify  # noqa: E402
 import zfo_sign  # noqa: E402
 import zfo_verify  # noqa: E402
 
@@ -93,7 +94,6 @@ def main(source, password=None):
     service, address = time_stamp_service.running_service()
     pdf = pdf_sign.sign_pdf((ROOT / "samples-pdf/zadost.pdf").read_bytes(), key, cert,
                             time_stamper=time_stamps.ServiceTimeStamper(address))
-    service.shutdown()
     sigs = pdf_sign.describe_signatures(pdf)
     print("pdf with a time stamp:", [(s["intact"], [(stamp["intact"], stamp["issuer"]) for stamp in s["stamps"]]) for s in sigs])
     assert sigs[-1]["intact"] and [(stamp["intact"], stamp["issuer"]) for stamp in sigs[-1]["stamps"]] \
@@ -105,6 +105,13 @@ def main(source, password=None):
     layers = zfo_verify.describe_signature_layers(root)
     print("zfo:", [(l["subject"], l["intact"]) for l in layers])
     assert layers[0]["intact"] and layers[0]["subject"] == found[0]["subject"], "ZFO signature does not verify"
+
+    signed = zfo_sign.sign_form(fo, key, cert, "sha256", xades=True, time_stamper=time_stamps.ServiceTimeStamper(address))
+    service.shutdown()
+    layer = xades_verify.zfo_layer(etree.fromstring(signed, etree.XMLParser(huge_tree=True)))
+    print("zfo xades with a time stamp:", (layer["subject"], layer["intact"], [stamp["intact"] for stamp in layer["stamps"]]))
+    assert layer["intact"] and layer["subject"] == found[0]["subject"] and [stamp["intact"] for stamp in layer["stamps"]] == [True], \
+        "ZFO signed as XAdES with a time stamp does not verify"
 
     import asic_samples
     files = {"smlouva.pdf": b"%PDF-1.7 selftest"}

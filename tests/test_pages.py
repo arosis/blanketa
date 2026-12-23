@@ -1028,7 +1028,6 @@ class PreparingASubmission(unittest.TestCase):
         self.assertIn("signDialog.addEventListener('close', () => {\n    if (signDialog.returnValue === 'sign') actions.sign();\n"
                       "    else signingForSubmission = false;\n  });", page)
         self.assertIn("savedStatus('Podepsáno a uloženo jako', result.saved);\n      submissionSigned();", page)
-        self.assertIn("if (!response.ok) { signingForSubmission = false; setStatus('Chyba: ' + await response.text()); return; }", page)
 
     def test_the_menu_the_send_buttons_and_the_stopped_scripts_open_it(self):
         page = ui_source("shell.js")
@@ -1086,7 +1085,7 @@ class XadesSigning(unittest.TestCase):
 
     def test_a_stamp_proving_the_time_is_named_with_its_issuer(self):
         line = self.bridge("""console.log(JSON.stringify(window.zfoStampLine(
-            {proof: {kind: 'signature', at: '2026-03-02T09:30:00+00:00', issuer: 'Sectigo <TSA>'}})));""")
+            {intact: true, proof: {kind: 'signature', at: '2026-03-02T09:30:00+00:00', issuer: 'Sectigo <TSA>'}})));""")
         self.assertIn("kvalifikované časové razítko", line)
         self.assertIn("Sectigo &lt;TSA&gt;", line)
 
@@ -1094,6 +1093,39 @@ class XadesSigning(unittest.TestCase):
         line = self.bridge("console.log(JSON.stringify(window.zfoStampLine({proof: null, stamp_problem: 'Nekvalifikované.'})));")
         self.assertIn("Časové razítko čas nepotvrzuje. Nekvalifikované.", line)
         self.assertEqual(self.bridge("console.log(JSON.stringify(window.zfoStampLine({proof: null, stamp_problem: ''})));"), "")
+
+    def test_a_stamp_of_a_broken_signature_proves_nothing(self):
+        line = self.bridge("""console.log(JSON.stringify(window.zfoStampLine(
+            {intact: false, proof: {kind: 'signature', at: '2026-03-02T09:30:00+00:00', issuer: 'TSA'}})));""")
+        self.assertNotIn("Čas potvrzuje", line)
+        self.assertIn("nic nepotvrzuje", line)
+
+    SIGN = """
+    const TIME_STAMP_UNAVAILABLE = 424, SESSION = 's', queue = null, xadesChoice = {checked: true}, certSelect = {value: 'c'};
+    const localStorage = {setItem() {}}, timeStamp = {wanted: () => ({password: null}), store: async () => {}};
+    let secret = 'heslo', signingForSubmission = true, status = '', asked = false;
+    const certificates = {missingPasswordMessage: () => null, remember() {}, password: () => secret, clearPassword() { secret = ''; }};
+    const setStatus = text => { status = text; }, askToSignWithoutStamp = () => { asked = true; };
+    const signatureRequest = (password, xades, stamp) => ({password, xades, time_stamp: stamp});
+    const fetch = %s;
+    const actions = {
+    %s};
+    actions.sign().catch(() => {}).then(() => console.log(JSON.stringify({secret, signingForSubmission, status, asked})));
+    """
+
+    def after_signing(self, fetch):
+        sign = re.search(r"    sign: async .*?\n    \},\n", ui_source("shell.js"), re.S).group(0)
+        return json.loads(run_in_node(self.SIGN % (fetch, sign)))
+
+    def test_a_lost_connection_forgets_the_password_and_says_so(self):
+        after = self.after_signing("async () => { throw new Error('spojeni'); }")
+        self.assertEqual(after, {"secret": "", "signingForSubmission": False, "status": "Chyba: spojeni", "asked": False})
+
+    def test_the_password_is_kept_only_to_sign_again_without_a_stamp(self):
+        after = self.after_signing("async () => ({status: 424, ok: false, text: async () => 'nejde'})")
+        self.assertEqual((after["secret"], after["signingForSubmission"], after["asked"]), ("heslo", True, True))
+        refused = self.after_signing("async () => ({status: 400, ok: false, text: async () => 'nejde'})")
+        self.assertEqual(refused, {"secret": "", "signingForSubmission": False, "status": "Chyba: nejde", "asked": False})
 
     def test_the_stamp_is_wanted_only_while_ticked(self):
         wanted = self.bridge("""

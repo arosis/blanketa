@@ -1,6 +1,8 @@
 import base64
+import contextlib
 import hashlib
 import http.client
+import io
 import json
 import shutil
 import tempfile
@@ -104,6 +106,11 @@ class StampedLayer(StampService, unittest.TestCase):
         self.assertEqual(len(imprint), 32)
         self.assertNotIn(b"form", body)
 
+    def test_a_stamp_too_large_for_a_pdf_still_fits(self):
+        with mock.patch.object(time_stamps, "ROOM_FOR_TOKEN", 100):
+            layer = self.stamped()
+        self.assertTrue(xades_verify.verify(layer, lambda uri: None)["stamps"][0]["intact"])
+
     def test_unavailable_service_raises_before_anything_is_returned(self):
         self.server.answer = lambda _body: (503, b"")
         with self.assertRaises(time_stamps.TimeStampUnavailable):
@@ -156,6 +163,26 @@ class XadesVerification(unittest.TestCase):
         [user] = outer(judged(layer))
         self.assertEqual(user["certificate"], hashlib.sha256(CERT.public_bytes(serialization.Encoding.DER)).hexdigest())
         self.assertEqual(user["subject"], CERT.subject.get_attributes_for_oid(x509.NameOID.COMMON_NAME)[0].value)
+
+    def test_a_publisher_certificate_listed_first_does_not_make_the_signer_the_publisher(self):
+        [published] = [element for element in zfo_verify.signature_layers(etree.fromstring(FORM))
+                       if zfo_verify.describe_signature_layers(element)[0]["role"] == "publication"]
+        layer = signed(xades=True)
+        listed_first = etree.Element(f"{{{DS}}}X509Certificate")
+        listed_first.text = published.findtext(f"{{{DS}}}KeyInfo//{{{DS}}}X509Certificate")
+        layer.find(f"{{{DS}}}KeyInfo/{{{DS}}}X509Data").insert(0, listed_first)
+        [user] = outer(judged(layer))
+        self.assertEqual((user["intact"], user["publisher"], user["role"]), (True, False, None))
+
+    def test_the_command_line_accepts_a_xades_layer_and_refuses_a_changed_one(self):
+        layer = signed(xades=True)
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertTrue(zfo_verify.print_verification(layer))
+        self.assertNotIn("MISMATCH", printed.getvalue())
+        layer.find(f".//{{{XADES}}}SigningTime").text = "2020-01-01T00:00:00Z"
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertFalse(zfo_verify.print_verification(layer))
+        self.assertIn(xades_verify.CONTENT_CHANGED, printed.getvalue())
 
     def test_layer_signing_only_its_properties_is_not_intact(self):
         add_reference = zfo_sign.add_reference

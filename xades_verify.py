@@ -16,7 +16,7 @@ from pyhanko.sign.validation.status import TimestampSignatureStatus
 from pyhanko_certvalidator import ValidationContext
 
 import pdf_sign
-from zfo_verify import C14N, DS, EXC
+from zfo_verify import C14N, DS, EXC, describe_signer
 
 C14N_COMMENTS = C14N + "#WithComments"
 EXC_COMMENTS = EXC + "WithComments"
@@ -504,8 +504,7 @@ def zfo_layer(signature):
     verified = verify(signature, lambda uri: None)
     layer = {"format": "XAdES", **{name: verified[name] for name in ("intact", "broken_reason", "signed_at", "stamps")}}
     if verified["der"] is not None:
-        layer.update({name: verified[name] for name in ("subject", "issuer", "der")},
-                     not_after=x509.load_der_x509_certificate(verified["der"]).not_valid_after_utc.isoformat())
+        layer.update(describe_signer(x509.load_der_x509_certificate(verified["der"])))
     signed_object = signature.find(_ds("Object"))
     data_references = [reference for reference in references if reference.get("Type") != SIGNED_PROPERTIES_TYPE]
     if layer["intact"] and (signed_object is None or [reference.get("URI") for reference in data_references]

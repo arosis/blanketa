@@ -148,7 +148,7 @@ class TheSettingsPage(unittest.TestCase):
         "Aktualizace", "Automaticky kontrolovat nové verze",
         "Hlášení chyb", "Po chybě nabídnout hlášení při dalším otevření okna",
         "Podpora", "Občas připomenout možnost přispět na vývoj",
-        "Časová razítka (podpis PDF)", "Veřejná služba Sectigo", "Vlastní služba", "Adresa služby",
+        "Časová razítka (podpis PDF a\u00a0ZFO)", "Veřejná služba Sectigo", "Vlastní služba", "Adresa služby",
         "Jméno (jen když ho služba vyžaduje)", "Heslo k\u00a0vlastní službě se zadává při každém podpisu.",
     )
 

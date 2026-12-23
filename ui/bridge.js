@@ -650,7 +650,8 @@ window.zfoRevocation = (() => {
 window.zfoStampLine = (() => {
   const formatDateTime = iso => new Date(iso).toLocaleString('cs-CZ', {dateStyle: 'medium', timeStyle: 'short'});
   const escapeHtml = text => String(text).replace(/[&<>"]/g, character => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[character]));
-  return signature => signature.proof
+  const BROKEN_BUT_STAMPED = '<div class="meta">Podpis obsahuje časové razítko, u\u00a0neplatného podpisu ale nic nepotvrzuje.</div>';
+  return signature => signature.proof && !signature.intact ? BROKEN_BUT_STAMPED : signature.proof
     ? `<div class="meta">Čas potvrzuje ${signature.proof.kind === 'signature' ? 'kvalifikované časové razítko' : 'kvalifikované časové razítko dokumentu'}: ${formatDateTime(signature.proof.at)}, vydal ${escapeHtml(signature.proof.issuer)}.</div>`
     : signature.stamp_problem ? `<div class="meta">Časové razítko čas nepotvrzuje. ${escapeHtml(signature.stamp_problem)}</div>` : '';
 })();

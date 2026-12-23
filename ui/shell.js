@@ -1390,11 +1390,25 @@
       }
       setStatus(stamp ? 'Podepisuji a žádám o časové razítko…' : 'Podepisuji… (token si může vyžádat PIN)');
       const body = JSON.stringify(signatureRequest(certificates.password(), xadesChoice.checked, stamp));
-      const response = await fetch('/save?s=' + SESSION + '&cert=' + encodeURIComponent(certSelect.value), {method: 'POST', body});
-      if (response.status === TIME_STAMP_UNAVAILABLE) { askToSignWithoutStamp(await response.text()); return; }
-      certificates.clearPassword();
-      if (!response.ok) { signingForSubmission = false; setStatus('Chyba: ' + await response.text()); return; }
-      const result = await response.json();
+      let result;
+      let keepPasswordForRetry = false;
+      try {
+        const response = await fetch('/save?s=' + SESSION + '&cert=' + encodeURIComponent(certSelect.value), {method: 'POST', body});
+        if (response.status === TIME_STAMP_UNAVAILABLE) {
+          const reason = await response.text();
+          keepPasswordForRetry = true;
+          askToSignWithoutStamp(reason);
+          return;
+        }
+        if (!response.ok) throw new Error(await response.text());
+        result = await response.json();
+      } catch (error) {
+        signingForSubmission = false;
+        setStatus('Chyba: ' + error.message);
+        return;
+      } finally {
+        if (!keepPasswordForRetry) certificates.clearPassword();
+      }
       signatures = result.signatures; changed = false; renderSignatures();
       savedStatus('Podepsáno a uloženo jako', result.saved);
       submissionSigned();

@@ -63,8 +63,7 @@ const signatureCard = original => {
     ${signature.trust_source === 'eu' ? '<div class="meta">Vydavatel je v\u00a0důvěryhodném seznamu EU.</div>' : ''}
     ${signature.unverifiable ? `<div class="meta">${escapeHtml(signature.reason)}</div>` : ''}
     ${revocation.line(signature)}
-    ${window.zfoStampLine(signature)}
-    ${!signature.intact && original.proof ? '<div class="meta">Podpis obsahuje časové razítko, u\u00a0neplatného podpisu ale nic nepotvrzuje.</div>' : ''}
+    ${window.zfoStampLine(original)}
     <div class="meta">Podepsáno: ${formatDateTime(signature.signed_at)}${signature.proof ? ' (uvádí podepisující)' : ''}${signature.issuer ? `<br>Vystavil: ${escapeHtml(signature.issuer)}` : ''}
       ${signature.not_after ? `<br>${new Date(signature.not_after) < new Date() ? 'Platnost certifikátu skončila' : 'Certifikát platí do'} ${new Date(signature.not_after).toLocaleDateString('cs-CZ')}` : ''}</div>
   </div>`;
