@@ -226,7 +226,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [version, tests, macos, windows, linux]
     runs-on: ubuntu-latest
-    permissions: {contents: write}
+    permissions: {contents: write, id-token: write, attestations: write}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -240,6 +240,13 @@ jobs:
       - name: Sign release manifest
         env: {UPDATE_SIGNING_KEY: "${{ secrets.UPDATE_SIGNING_KEY }}"}
         run: .venv/bin/python -I tools/sign_release.py release "${GITHUB_REF_NAME#v}"
+      - name: Attest build provenance
+        id: provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with: {subject-path: "release/*"}
+      - name: Attach provenance to the release
+        env: {BUNDLE: "${{ steps.provenance.outputs.bundle-path }}"}
+        run: cp "$BUNDLE" "release/blanketa-${GITHUB_REF_NAME#v}.intoto.jsonl"
       - name: Publish release
         env: {GH_TOKEN: "${{ github.token }}"}
         run: gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --title "Blanketa ${GITHUB_REF_NAME#v}" --generate-notes
