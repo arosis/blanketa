@@ -119,7 +119,7 @@ Windows potřebují Microsoft Edge WebView2 (Windows 10/11 ho mají; instalátor
 
 Blanketa není podepsaná certifikátem vydavatele: na Macu není notarizovaná u Applu a instalátor pro Windows nemá placený podpis. Oba systémy proto při prvním spuštění varují. Varování neznamená, že v aplikaci něco našly, jen že vydavatele neznají. Balíčky stahujte jen ze [stránky vydání](https://github.com/arosis/blanketa/releases) tohoto repozitáře.
 
-Od verze 0.7.0 GitHub u každého souboru vydání potvrzuje, že vznikl automatickým sestavením z tohoto repozitáře, a vydání po zveřejnění už nejde změnit. Kdo má nástroj [GitHub CLI](https://cli.github.com), ověří stažený soubor příkazem `gh attestation verify <soubor> -R arosis/blanketa`.
+Od verze 0.7.0 GitHub u každého souboru vydání potvrzuje, že vznikl automatickým sestavením z tohoto repozitáře, a vydání po zveřejnění už nejde změnit. Kdo má nástroj [GitHub CLI](https://cli.github.com), stáhne si k souboru z téhož vydání ještě `blanketa-<verze>.intoto.jsonl` a ověří ho příkazem `gh attestation verify <soubor> -R arosis/blanketa --bundle blanketa-<verze>.intoto.jsonl`. Přihlášení ke GitHubu k tomu není potřeba.
 
 ### První spuštění na macOS
 
