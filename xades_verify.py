@@ -16,7 +16,7 @@ from pyhanko.sign.validation.status import TimestampSignatureStatus
 from pyhanko_certvalidator import ValidationContext
 
 import pdf_sign
-from zfo_verify import C14N, DS, EXC
+from zfo_verify import C14N, DS, EXC, describe_signer
 
 C14N_COMMENTS = C14N + "#WithComments"
 EXC_COMMENTS = EXC + "WithComments"
@@ -55,6 +55,8 @@ NO_SIGNED_PROPERTIES = "chybí podepsané vlastnosti XAdES"
 CERTIFICATE_MISMATCH = "certifikát podepisujícího nesouhlasí s podepsaným otiskem"
 BAD_VALUE = "hodnota podpisu nesouhlasí s certifikátem"
 CONTENT_CHANGED = "podepsaný obsah byl změněn"
+UNSUPPORTED_XADES = "nepodporovaná verze podpisu XAdES"
+LAYER_WITHOUT_FORM = "podpis se nevztahuje na formulář"
 
 
 class XadesError(ValueError):
@@ -491,3 +493,21 @@ def unverified_result(broken_reason):
 
 def verify(signature, resolve, *, allow_empty_uri=False, standalone=False):
     return _Verification(signature, resolve, allow_empty_uri, standalone).run()
+
+
+def zfo_layer(signature):
+    references = signature.findall(f"{_ds('SignedInfo')}/{_ds('Reference')}")
+    if not any((reference.get("Type") or "").endswith("#SignedProperties") for reference in references):
+        return None
+    if not any(reference.get("Type") == SIGNED_PROPERTIES_TYPE for reference in references):
+        return {"format": "XAdES", "intact": False, "broken_reason": UNSUPPORTED_XADES, "signed_at": None, "stamps": []}
+    verified = verify(signature, lambda uri: None)
+    layer = {"format": "XAdES", **{name: verified[name] for name in ("intact", "broken_reason", "signed_at", "stamps")}}
+    if verified["der"] is not None:
+        layer.update(describe_signer(x509.load_der_x509_certificate(verified["der"])))
+    signed_object = signature.find(_ds("Object"))
+    data_references = [reference for reference in references if reference.get("Type") != SIGNED_PROPERTIES_TYPE]
+    if layer["intact"] and (signed_object is None or [reference.get("URI") for reference in data_references]
+                            != ["#" + (signed_object.get("Id") or "")]):
+        layer.update(intact=False, broken_reason=LAYER_WITHOUT_FORM)
+    return layer

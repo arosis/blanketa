@@ -9,6 +9,8 @@ vydavatele pro systém; slouží jen k ověření uvnitř Blankety.
 - `blanketa-<verze>-update.json` je manifest.
 - `blanketa-<verze>-update.json.sig` je podpis: Base64 ze surového 64bajtového podpisu Ed25519 přes přesné bajty
   manifestu.
+- `blanketa-<verze>.intoto.jsonl` (od verze 0.7.0) je potvrzení GitHubu, že soubory vydání vznikly sestavením
+  z tohoto repozitáře. Slouží k ručnímu ověření podle README; aplikace ho při aktualizaci nepoužívá.
 
 Manifest je JSON bez zbytečných mezer a s abecedně seřazenými klíči:
 

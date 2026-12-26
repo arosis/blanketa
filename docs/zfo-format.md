@@ -64,6 +64,18 @@ Software602 uvádí, že formulář lze opatřit časovým razítkem, ale způso
 
 Podpisová knihovna Form Filleru umí XAdES ve verzích 1.1.1 (`http://uri.etsi.org/01903/v1.1.1#`) a 1.3.2 (`http://uri.etsi.org/01903/v1.3.2#`). Razítko ukládá jako `xades:SignatureTimeStamp/xades:EncapsulatedTimeStamp` v `xades:UnsignedSignatureProperties` (XAdES-T). Výchozí autorita je `https://www.secustamp.com/tsa/req`. Jádro obsahuje šablonu podpisu s `xades:QualifyingProperties` (verze 1.3.2), exkluzivní c14n pro `SignedInfo`, RSA-SHA256, SHA-256 pro reference a referencí typu `http://uri.etsi.org/01903#SignedProperties`. Ve kterém případě Form Filler XAdES místo popsaných vrstev použije, rozbor neurčil, proto chybí vzorek.
 
+### Podpis XAdES z Blankety
+
+Na přání uživatele podepíše Blanketa uživatelskou vrstvu jako XAdES (verze 1.3.2, úroveň B-B, s razítkem B-T). Vrstva má stejný tvar jako v oddílu 2 a k tomu:
+
+- druhou `dsig:Reference` s `Type="http://uri.etsi.org/01903#SignedProperties"`, exkluzivní c14n a SHA-256;
+- `dsig:Object Id=…` s `xades:QualifyingProperties Target="#<Id podpisu>"`. `SignedProperties` nesou `SigningTime` (stejný čas jako `fm:systeminfo`), `SigningCertificateV2` (SHA-256 certifikátu) a `DataObjectFormat` pro podepsaný `Object` (`text/xml`);
+- razítko (B-T): `UnsignedProperties/UnsignedSignatureProperties/SignatureTimeStamp` s exkluzivní c14n a `EncapsulatedTimeStamp`. Razítko je nad SHA-256 exkluzivně kanonizovaného `dsig:SignatureValue`. Službě se posílá jen tento otisk.
+
+Datový `dsig:Object` bez `Id` zůstává tam, kde byl. Objekt s vlastnostmi XAdES má `Id`, takže se za data nepovažuje.
+
+Form Filler 4.81 (zkoušeno 19. 12. 2026 na `samples/cssz-onz`): formulář s podpisem B-B i B-T otevře, podpis ukáže jako podepsaný a u B-T zobrazí řádek „Časové razítko“ s časem. Změnu `SigningTime` pozná a formulář odmítne („Byl změněn nebo poškozen“). Blanketa ověřuje vrstvu XAdES přes `xades_verify.py`. Jiné verze než 1.3.2 a 1.4.1 ukáže jako porušené.
+
 ## 4. Datový model a vazby
 
 - **Instance:** `form:model/form:instance` je výchozí XML dat. Prvky mají vlastní jmenný prostor formuláře, např. `d:`.

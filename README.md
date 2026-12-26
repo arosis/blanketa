@@ -48,7 +48,7 @@ Blanketa pod „Nastavení…“ (⌘,), na Windows a Linuxu v menu Soubor pod
 - Aktualizace: „Automaticky kontrolovat nové verze“ (viz [Nové verze](#nové-verze)).
 - Hlášení chyb: „Po chybě nabídnout hlášení při dalším otevření okna“ (viz [Nahlášení chyby](#nahlášení-chyby)).
 - Podpora: „Občas připomenout možnost přispět na vývoj“.
-- Časová razítka (podpis PDF): veřejná služba Sectigo, nebo vlastní služba s adresou a případně jménem (viz
+- Časová razítka (podpis PDF a ZFO): veřejná služba Sectigo, nebo vlastní služba s adresou a případně jménem (viz
   [Časová razítka](#časová-razítka)). Heslo k vlastní službě se zadává při každém podpisu a neukládá se.
 
 ## Nahlášení chyby
@@ -118,6 +118,8 @@ Hotové balíčky vytváří GitHub Actions (`.github/workflows/build.yml`) při
 Windows potřebují Microsoft Edge WebView2 (Windows 10/11 ho mají; instalátor jinak nabídne stažení).
 
 Blanketa není podepsaná certifikátem vydavatele: na Macu není notarizovaná u Applu a instalátor pro Windows nemá placený podpis. Oba systémy proto při prvním spuštění varují. Varování neznamená, že v aplikaci něco našly, jen že vydavatele neznají. Balíčky stahujte jen ze [stránky vydání](https://github.com/arosis/blanketa/releases) tohoto repozitáře.
+
+Od verze 0.7.0 GitHub u každého souboru vydání potvrzuje, že vznikl automatickým sestavením z tohoto repozitáře, a vydání po zveřejnění už nejde změnit. Kdo má nástroj [GitHub CLI](https://cli.github.com), stáhne si k souboru z téhož vydání ještě `blanketa-<verze>.intoto.jsonl` a ověří ho příkazem `gh attestation verify <soubor> -R arosis/blanketa --bundle blanketa-<verze>.intoto.jsonl`. Přihlášení ke GitHubu k tomu není potřeba.
 
 ### První spuštění na macOS
 
@@ -202,7 +204,7 @@ Stránky jsou na všech systémech stejné; s aplikací kolem sebe mluví přes 
 | `preferences.py` | okno Nastavení: čtení a ukládání voleb (aktualizace, hlášení chyb, připomínka podpory, časová razítka) |
 | `ui/settings.html`, `ui/settings.js` | rozhraní okna Nastavení |
 | `ui/fo2html.xsl` | doplněk XSLT zfo-editoru (obrázky, rozměry) |
-| `zfo_sign.py`, `zfo_verify.py` | podpis a ověření vrstev XMLDSig |
+| `zfo_sign.py`, `zfo_verify.py` | podpis a ověření vrstev XMLDSig a XAdES |
 | `pdf_sign.py` | vyplnění a podpis PDF, ověření podpisů |
 | `certstore.py` | podpisové identity na všech systémech: klíčenka (`keychain.py` + `macsign`), úložiště Windows (`winsign.ps1`), soubory `.pfx`; důvěryhodnost certifikátů podle systému |
 | `trustlist.py`, `revocation.py` | důvěryhodné seznamy EU a seznamy zrušených certifikátů |
@@ -312,13 +314,15 @@ Systémy české kvalifikované autority (PostSignum, I.CA, eIdentity) většino
 
 U PDF Blanketa čte časové razítko v podpisu i razítko celého dokumentu. Čas potvrdí jen neporušené razítko služby, která byla v tu chvíli kvalifikovaná podle důvěryhodného seznamu EU, a to certifikátem určeným jen pro časová razítka. Když vydavatel certifikát zrušil, rozhoduje o platnosti podpisu právě tento čas. Razítko dokumentu pokrývá jen podpisy, které už v souboru byly, a pozdější razítko dokumentu podpis po zrušení certifikátu nezneplatní, jen čas nepotvrdí. Zda nebyl zrušen certifikát samotného razítka, se nekontroluje.
 
-Razítko jde připojit i při podepisování PDF: v dialogu podpisu se zaškrtne „Připojit časové razítko“; službu vybíráte v [Nastavení](#nastavení) a dialog ji jen ukazuje. Předvolená je veřejná služba Sectigo (`http://timestamp.sectigo.com/qualified`), která vydává kvalifikovaná razítka bez přihlášení, ale bez záruky dostupnosti a za podmínek jejího provozovatele. Kdo má smlouvu s jiným poskytovatelem (například PostSignum nebo I.CA), zadá v Nastavení adresu jeho služby a případně jméno; heslo se zadává v dialogu při každém podpisu a neukládá se, a služba s přihlášením musí mít adresu `https://`. Službě odchází jen otisk podpisu (desítky bajtů), ne dokument; poskytovatel se dozví IP adresu a čas. Volba je vypnutá, dokud ji uživatel nezapne. U vlastní služby Blanketa předem neví, zda je kvalifikovaná; ukáže to po podpisu panel podpisů. Když razítko získat nejde nebo služba orazítkuje něco jiného než tento podpis, Blanketa nic neuloží, řekne proč a nabídne podpis bez razítka. Vznikne podpis s razítkem (PAdES-B-T); stav certifikátu pro dlouhodobé ověření (PAdES-LT) Blanketa k podpisu nepřikládá. Přihlášení ke službě certifikátem není podporované. Formuláře ZFO se podepisují bez razítka.
+Razítko jde připojit i při podepisování PDF: v dialogu podpisu se zaškrtne „Připojit časové razítko“; službu vybíráte v [Nastavení](#nastavení) a dialog ji jen ukazuje. Předvolená je veřejná služba Sectigo (`http://timestamp.sectigo.com/qualified`), která vydává kvalifikovaná razítka bez přihlášení, ale bez záruky dostupnosti a za podmínek jejího provozovatele. Kdo má smlouvu s jiným poskytovatelem (například PostSignum nebo I.CA), zadá v Nastavení adresu jeho služby a případně jméno; heslo se zadává v dialogu při každém podpisu a neukládá se, a služba s přihlášením musí mít adresu `https://`. Službě odchází jen otisk podpisu (desítky bajtů), ne dokument; poskytovatel se dozví IP adresu a čas. Volba je vypnutá, dokud ji uživatel nezapne. U vlastní služby Blanketa předem neví, zda je kvalifikovaná; ukáže to po podpisu panel podpisů. Když razítko získat nejde nebo služba orazítkuje něco jiného než tento podpis, Blanketa nic neuloží, řekne proč a nabídne podpis bez razítka. Vznikne podpis s razítkem (PAdES-B-T); stav certifikátu pro dlouhodobé ověření (PAdES-LT) Blanketa k podpisu nepřikládá. Přihlášení ke službě certifikátem není podporované.
+
+U ZFO jde razítko připojit jen k podpisu ve formátu XAdES: v dialogu podpisu se zaškrtne „Podepsat ve formátu XAdES (evropský standard)“ a pod tím „Připojit časové razítko“. Služba, heslo i postup při selhání jsou stejné jako u PDF a vznikne podpis XAdES-B-T.
 
 ### Stav certifikátu uložený v PDF
 
 Po skončení platnosti certifikátu ho vydavatel v aktuálním seznamu zrušených certifikátů uvádět nemusí, takže stav už nejde zjistit. PDF si ho ale může nést z doby podpisu (PAdES-LT): jako seznam zrušených certifikátů nebo jako odpověď vydavatele (OCSP), v úložišti dokumentu (`/DSS`) nebo přímo v podpisu. Blanketa takový stav použije, když ho podepsal vydavatel certifikátu z důvěryhodného seznamu EU (u odpovědi také jím pověřený certifikát), když čas podpisu potvrzuje kvalifikované časové razítko a když stav o tomto čase vypovídá. Stav vydaný v tomto čase nebo později, dokud certifikát ještě platil, je potvrzení: panel napíše, že v době podpisu certifikát zrušený nebyl. Stav vydaný před podpisem, který v době podpisu ještě platil (programy ho obvykle získávají těsně před podepsáním), potvrzení není: kdo podepisuje ukradeným klíčem po zrušení certifikátu, mohl by přiložit poslední seznam, který o zrušení ještě nevěděl. Panel ho proto uvede slabší větou, podle které je vidět, že vznikl před podpisem. Stav, který v době podpisu už neplatil, a stav u podpisu bez potvrzeného času se nepoužije; panel řekne proč. Co vydavatel říká dnes, má přednost; stav ze souboru se uplatní, až když dnešní stav zjistit nejde. Nic se kvůli tomu nestahuje. Prodlužování platnosti řetězem razítek dokumentu (PAdES-LTA) Blanketa nevyhodnocuje a zda nebyl zrušen certifikát pověřený k odpovědím, nekontroluje. Pozdější seznam také neukáže pozastavení certifikátu, které v době podpisu trvalo a mezitím skončilo. Když ale soubor nese i seznam platný v době podpisu, který pozastavení uvádí, bere se podpis jako vytvořený během pozastavení, i kdyby pozastavení skončilo ještě před ním: z uložených seznamů to rozlišit nejde.
 
-U ZFO se čas podpisu dál bere z formuláře, tedy od podepisujícího. Vzorek ZFO s razítkem se nepodařilo najít a formát není veřejně popsaný, proto si ho Blanketa nedomýšlí.
+U podpisu ZFO ve formátu XAdES Blanketa čte časové razítko podpisu stejně jako u PDF. U ostatních podpisů ZFO se čas podpisu dál bere z formuláře, tedy od podepisujícího; stav certifikátu uložený v souboru se u ZFO nečte.
 
 Vzorové soubory v `samples-pdf/razitka/` vytváří `tools/make-timestamp-samples.py` s testovací autoritou.
 

@@ -11,6 +11,6 @@ Blanketa sama je pod licencí GNU GPL 3.0 (`LICENSE`). Obsahuje tyto cizí souč
 | python-pkcs11 (karty a tokeny přes PKCS#11) | Andrey Kislyuk, Danielle Madeley a další | MIT | v balíčku |
 | pypdfium2 s knihovnou PDFium (tisk na Linuxu) | © pypdfium2-team; © The PDFium Authors | Apache 2.0 nebo BSD 3-Clause; PDFium BSD 3-Clause | v balíčku |
 
-Změny v `zfoengine/` proti zfo-editoru 0.3.2 jsou popsané v hlavičkách souborů a podrobně v historii gitu. Původní zdroj je v `vendor/zfo-editor-src/` (`zfo-editor-0.3.2.tar.gz`, `zfo-editor-0.3.2-3.src.rpm`).
+Změny v `zfoengine/` proti zfo-editoru 0.3.2 jsou popsané v hlavičkách souborů a podrobně v historii gitu. Původní zdroj je v `vendor/zfo-editor-src/` (`zfo-editor-0.3.2.tar.gz` a `zfo-editor.spec` ze zdrojového balíčku `zfo-editor-0.3.2-3.src.rpm`).
 
 Sestavená aplikace obsahuje tyto licence a zdrojový kód `zfoengine/` ve složce `Licence` (na Macu `Contents/Resources/Licence/`). Kdokoli tak může upravenou knihovnu nahradit vlastní verzí, jak LGPL vyžaduje.
